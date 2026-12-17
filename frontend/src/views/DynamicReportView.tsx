@@ -1463,7 +1463,7 @@ export default function DynamicReportView() {
         </div>
       )}
 
-      {/* ProSign 悬浮吸底按钮（与底部页签同款胶囊，列表从后面滚过）— collapses while a keyboard field is focused；已完工只能查看，不显示 */}
+      {/* ProSign 悬浮吸底按钮（与底部页签同款胶囊，列表从胶囊四周滚过）— collapses while a keyboard field is focused；已完工只能查看，不显示 */}
       {proSignSelectable && (
         <div
           className={
@@ -1474,15 +1474,18 @@ export default function DynamicReportView() {
           }
           aria-hidden={mergeBarHiddenForKeyboard}
         >
-          <button
-            className="pointer-events-auto block w-full max-w-lg mx-auto rounded-full bg-primary py-3.5 text-sm font-semibold text-primary-fg shadow-lg shadow-primary/30 active:bg-primary-hover active:scale-[0.98] transition-transform disabled:opacity-50 disabled:shadow-none"
-            onClick={handleMerge}
-            disabled={mergeLoading || selectedRows.size === 0}
-            data-voice-label={stickyMergeButtonLabel} data-voice-action="click"
-          >
-            {mergeLoading ? '处理中…' : stickyMergeButtonLabel}
-            {!mergeLoading && selectedRows.size > 0 && ` (${selectedRows.size})`}
-          </button>
+          {/* 实色胶囊底板（同 ui 的 FloatingActions）；禁用用灰底而非半透明，免得列表透出来 */}
+          <div className="pointer-events-auto max-w-lg mx-auto p-1.5 rounded-full bg-surface border border-line shadow-lg">
+            <button
+              className="block w-full rounded-full bg-primary py-3 text-sm font-semibold text-primary-fg active:bg-primary-hover active:scale-[0.98] transition-transform disabled:bg-surface-3 disabled:text-muted disabled:active:scale-100"
+              onClick={handleMerge}
+              disabled={mergeLoading || selectedRows.size === 0}
+              data-voice-label={stickyMergeButtonLabel} data-voice-action="click"
+            >
+              {mergeLoading ? '处理中…' : stickyMergeButtonLabel}
+              {!mergeLoading && selectedRows.size > 0 && ` (${selectedRows.size})`}
+            </button>
+          </div>
         </div>
       )}
 
