@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react'
 import { useStore } from '../store'
+import { FloatingActions } from '../ui'
 import { apiFetch } from '../utils/api'
 import { proSignDefaultOperatorCodes, proSignLineDisplay, pad2 } from '../utils/helpers'
 import ReportOverlay from '../components/ReportOverlay'
@@ -272,7 +273,7 @@ export default function ProSignReceiveView() {
   }
 
   return (
-    <div className="flex flex-col min-h-screen bg-surface-2 pb-20">
+    <div className="flex flex-col min-h-screen bg-surface-2 pb-[var(--floating-bar-space)]">
       {/* Header card */}
       <div className="m-3 rounded-2xl bg-surface shadow-sm border border-line p-4 space-y-3">
         <div className="flex flex-wrap gap-x-6 gap-y-1 text-sm">
@@ -360,35 +361,32 @@ export default function ProSignReceiveView() {
         ))}
       </div>
 
-      {/* Sticky save buttons */}
-      <div className="fixed bottom-0 inset-x-0 lg:left-[var(--sidebar-w)] p-3 bg-surface/90 backdrop-blur border-t border-line pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-        <div className="flex gap-2">
-          {isCompletionFlow && (
-            <button
-              type="button"
-              onClick={openPausePreview}
-              disabled={saving || pauseSaving}
-              className="flex-1 py-3 rounded-xl border-2 border-warning text-warning bg-warning-soft font-medium active:bg-warning-soft transition-colors disabled:opacity-50"
-            >
-              暂停报工
-            </button>
-          )}
+      <FloatingActions>
+        {isCompletionFlow && (
           <button
             type="button"
-            onClick={openSavePreview}
+            onClick={openPausePreview}
             disabled={saving || pauseSaving}
-            className={`py-3 rounded-xl font-medium transition-colors disabled:opacity-50 ${
-              isCompletionFlow ? 'flex-1' : 'w-full'
-            } ${
-              isResumeFlow
-                ? 'bg-success text-white active:bg-success'
-                : 'bg-primary text-white active:bg-primary-hover'
-            }`}
+            className="flex-1 py-3 rounded-full border-2 border-warning text-warning bg-warning-soft font-medium active:bg-warning-soft transition-colors disabled:opacity-50"
           >
-            {proSignMergeButtonLabel || '合并报工'}
+            暂停报工
           </button>
-        </div>
-      </div>
+        )}
+        <button
+          type="button"
+          onClick={openSavePreview}
+          disabled={saving || pauseSaving}
+          className={`py-3 rounded-full font-medium transition-colors disabled:opacity-50 ${
+            isCompletionFlow ? 'flex-1' : 'w-full'
+          } ${
+            isResumeFlow
+              ? 'bg-success text-white active:bg-success'
+              : 'bg-primary text-white active:bg-primary-hover'
+          }`}
+        >
+          {proSignMergeButtonLabel || '合并报工'}
+        </button>
+      </FloatingActions>
 
       {/* Pause confirm overlay */}
       {showPausePreview && (

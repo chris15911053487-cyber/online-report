@@ -10,6 +10,8 @@
     --sidebar-w: 14rem;
     /* 手机悬浮底部 Tab 占用的高度（Tab 3.75rem + 离底 0.5rem + 安全区），页面留白与 AI 输入栏都按它让位 */
     --bottom-nav-space: calc(4.25rem + env(safe-area-inset-bottom, 0px));
+    /* 业务页悬浮按钮条（ui 的 FloatingActions）占用的高度，页面底部按它留白 */
+    --floating-bar-space: calc(6rem + env(safe-area-inset-bottom, 0px));
   }
   html {
     background: rgb(var(--c-bg));

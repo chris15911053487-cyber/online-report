@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { apiFetch } from '../utils/api'
 import { getRowValue, reportColumnHeaderText } from '../utils/helpers'
+import { FloatingActions } from '../ui'
 
 const RETURNPRO_ROUTE = 'returnpro'
 const BATCH_STOCK_DEBOUNCE_MS = 450
@@ -345,7 +346,7 @@ export default function ReturnProPickDetail({
   }
 
   return (
-    <div className="min-h-screen bg-surface-2 pb-28">
+    <div className="min-h-screen bg-surface-2 pb-[var(--floating-bar-space)]">
       <div className="sticky top-0 z-10 bg-surface border-b border-line px-4 py-3 flex items-center gap-3">
         <button type="button" onClick={goBack} className="text-primary text-sm shrink-0">
           ← 返回
@@ -434,18 +435,16 @@ export default function ReturnProPickDetail({
         })}
       </div>
 
-      <div className="fixed bottom-0 inset-x-0 lg:left-[var(--sidebar-w)] z-20 p-3 bg-surface/95 backdrop-blur border-t border-line shadow-[0_-4px_12px_rgba(0,0,0,0.06)] pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-        <div className="max-w-2xl mx-auto">
-          <button
-            type="button"
-            onClick={handlePick}
-            disabled={submitting || rows.length === 0}
-            className="w-full py-3.5 rounded-xl bg-primary text-primary-fg font-medium text-base active:bg-primary-hover transition-colors disabled:opacity-50"
-          >
-            {submitting ? '提交中…' : '领料'}
-          </button>
-        </div>
-      </div>
+      <FloatingActions>
+        <button
+          type="button"
+          onClick={handlePick}
+          disabled={submitting || rows.length === 0}
+          className="w-full py-3.5 rounded-full bg-primary text-primary-fg font-medium text-base active:bg-primary-hover transition-colors disabled:opacity-50"
+        >
+          {submitting ? '提交中…' : '领料'}
+        </button>
+      </FloatingActions>
     </div>
   )
 }

@@ -374,6 +374,18 @@ export function StickyActions({ children, leading }: { children: ReactNode; lead
   )
 }
 
+/**
+ * 手机业务页底部的悬浮按钮条（报工、领料等）：与底部页签同款胶囊，离边离底悬浮，内容从后面滚过。
+ * 页面底部须留出 `pb-[var(--floating-bar-space)]`；按钮用 rounded-full、高度 py-3 以上（戴手套也好按）
+ */
+export function FloatingActions({ children, className }: { children: ReactNode; className?: string }) {
+  return (
+    <div className="fixed inset-x-3 bottom-[calc(0.5rem+env(safe-area-inset-bottom,0px))] lg:left-[calc(var(--sidebar-w)+0.75rem)] z-20 pointer-events-none">
+      <div className={cn('pointer-events-auto max-w-lg mx-auto flex gap-1.5 p-1.5 rounded-full bg-surface border border-line shadow-lg', className)}>{children}</div>
+    </div>
+  )
+}
+
 /** 编辑页的「取消 / 保存」底栏 */
 export function EditorActions({ onCancel, onSave, saving, saveLabel = '保存', leading }: { onCancel: () => void; onSave: () => void; saving?: boolean; saveLabel?: string; leading?: ReactNode }) {
   return (

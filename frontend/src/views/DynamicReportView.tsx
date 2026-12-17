@@ -1463,19 +1463,19 @@ export default function DynamicReportView() {
         </div>
       )}
 
-      {/* ProSign sticky merge button — collapses while a keyboard field is focused；已完工只能查看，不显示 */}
+      {/* ProSign 悬浮吸底按钮（与底部页签同款胶囊，列表从后面滚过）— collapses while a keyboard field is focused；已完工只能查看，不显示 */}
       {proSignSelectable && (
         <div
           className={
-            'sticky bottom-0 border-t border-line bg-surface px-4 shadow-[0_-2px_8px_rgba(0,0,0,0.06)] transition-[max-height,opacity,padding,box-shadow,border-color] duration-200 ease-out ' +
+            'sticky bottom-0 z-20 px-3 pointer-events-none transition-[max-height,opacity,padding] duration-200 ease-out ' +
             (mergeBarHiddenForKeyboard
-              ? 'max-h-0 overflow-hidden border-t-transparent py-0 opacity-0 shadow-none pointer-events-none'
-              : 'py-3 opacity-100')
+              ? 'max-h-0 overflow-hidden py-0 opacity-0'
+              : 'pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom,0px))] opacity-100')
           }
           aria-hidden={mergeBarHiddenForKeyboard}
         >
           <button
-            className="w-full rounded-xl bg-primary py-3 text-sm font-semibold text-primary-fg active:bg-primary-hover disabled:opacity-50"
+            className="pointer-events-auto block w-full max-w-lg mx-auto rounded-full bg-primary py-3.5 text-sm font-semibold text-primary-fg shadow-lg shadow-primary/30 active:bg-primary-hover active:scale-[0.98] transition-transform disabled:opacity-50 disabled:shadow-none"
             onClick={handleMerge}
             disabled={mergeLoading || selectedRows.size === 0}
             data-voice-label={stickyMergeButtonLabel} data-voice-action="click"
