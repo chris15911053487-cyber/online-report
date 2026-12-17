@@ -848,11 +848,11 @@ export default function AiChatView() {
       </div>
 
       <div
-        // 手机：停在底部 Tab 之上；PC：没有底部 Tab，贴底并让出左侧导航
-        // 键盘弹出时底部 Tab 收起（MainLayout），输入栏贴底
+        // 手机：贴底，底部留出悬浮 Tab 的位置（Tab 浮在输入栏底色上，再加中间 Agent 钮顶出胶囊的高度）；PC：没有底部 Tab，让出左侧导航
+        // 键盘弹出时底部 Tab 收起（MainLayout），不再留位
         className={cn(
-          'fixed left-0 right-0 lg:left-[var(--sidebar-w)] lg:bottom-0 z-40 border-t border-line bg-surface/95 backdrop-blur',
-          keyboardOpen ? 'bottom-0' : 'bottom-[calc(4rem+env(safe-area-inset-bottom,0px))]',
+          'fixed left-0 right-0 bottom-0 lg:left-[var(--sidebar-w)] lg:pb-0 z-40 border-t border-line bg-surface',
+          keyboardOpen ? 'pb-0' : 'pb-[calc(var(--bottom-nav-space)+1.75rem)]',
         )}
       >
         <div className="max-w-2xl mx-auto md:max-w-none px-3 py-2">

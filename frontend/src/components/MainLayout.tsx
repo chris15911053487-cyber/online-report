@@ -247,7 +247,7 @@ export default function MainLayout() {
         </header>
 
         {/* main：手机 max-w-2xl 居中，平板及 PC 全宽 */}
-        <main className={`w-full max-w-2xl mx-auto md:max-w-none ${showBottomNav ? 'pb-20 lg:pb-6' : 'pb-4'}`}>
+        <main className={`w-full max-w-2xl mx-auto md:max-w-none ${showBottomNav ? 'pb-[calc(var(--bottom-nav-space)+1rem)] lg:pb-6' : 'pb-4'}`}>
           {(dynamicReportVisible || dynamicReportShellHidden) && (
             <div
               className={dynamicReportShellHidden ? 'hidden' : undefined}
