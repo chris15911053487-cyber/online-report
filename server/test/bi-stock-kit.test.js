@@ -1,0 +1,31 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { validateQueryInput } = require('../src/bi-queries');
+const { validateChartInput } = require('../src/bi-charts');
+const { validateDashboardInput } = require('../src/bi-dashboards');
+const tpl = require('../src/bi-templates/stock-kit');
+
+test('库存与齐套模板：查询、图表、看板都通过保存时的校验', () => {
+  const queries = new Map();
+  for (const q of tpl.queries) {
+    const r = validateQueryInput(q);
+    assert.ok(r.ok, `${q.queryKey}: ${r.error}`);
+    queries.set(q.queryKey, r.value);
+  }
+  const charts = new Map();
+  for (const c of tpl.charts) {
+    const r = validateChartInput(c, queries);
+    assert.ok(r.ok, `${c.chartKey}: ${r.error}`);
+    charts.set(c.chartKey, r.value);
+  }
+  const r = validateDashboardInput(tpl.buildDashboard({ itemCode: 'A1', planQty: 5 }), { charts, queries });
+  assert.ok(r.ok, r.error);
+  assert.equal(r.value.cards.length, tpl.charts.length);
+  assert.equal(r.value.filters[0].default, 'A1');
+});
+
+test('库存与齐套模板：声明的输出列都在 SQL 里', () => {
+  for (const q of tpl.queries) {
+    for (const c of q.columns) assert.match(q.sqlText, new RegExp(`\\b${c.column}\\b`), `${q.queryKey}.${c.column}`);
+  }
+});

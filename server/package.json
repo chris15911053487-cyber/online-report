@@ -8,7 +8,8 @@
     "test": "node --test test/*.test.js",
     "dev": "node --watch src/index.js",
     "init-db": "node scripts/init-db.js",
-    "export-asr-corpus": "node scripts/export-asr-corpus.js"
+    "export-asr-corpus": "node scripts/export-asr-corpus.js",
+    "install-bi-stock-kit": "node scripts/install-bi-stock-kit.js"
   },
   "dependencies": {
     "@fastify/cors": "^9.0.1",
