@@ -444,6 +444,11 @@ function EncodingFields({ type, enc, columns, onChange }: { type: BiCardType; en
             />
           </Row>
         )}
+        {enc.list && (
+          <Row label="列表样式" hint="一行一条的选择列表，配合点行联动时看板自动左右分栏；由看板模板配置">
+            <Button size="sm" variant="secondary" onClick={() => set({ list: undefined })}>改回普通表格</Button>
+          </Row>
+        )}
         <Row label="搜索框" hint="表格上方加搜索框，行数多时方便查找">
           <Segmented
             size="sm"

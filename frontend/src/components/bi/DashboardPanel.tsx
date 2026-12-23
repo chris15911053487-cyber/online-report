@@ -6,10 +6,10 @@
  * 下钻到配成「明细面板」的一级时打开 DrillPanel（PC 右侧抽屉，可并排；手机全屏面板），
  * 位置写进地址 ?drill=（刷新恢复、返回键先关面板），也可在新标签页打开（/bi/drill）。
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { DatePicker, SelectPicker } from '../../ui/pickers'
-import { Loader2 } from 'lucide-react'
+import { ChevronLeft, Loader2 } from 'lucide-react'
 import { apiFetch } from '../../utils/api'
 import { openHistoryOverlay, type OverlayHandle } from '../../router'
 import { filterDisplayText, initialFilterValues, type BiCard, type BiDashboard, type BiFilter, type BiFilterValues, type BiOption, type BiValue } from '../../utils/bi'
@@ -32,6 +32,7 @@ import BiCardView from './BiCardView'
 import LandscapeViewer from './LandscapeViewer'
 import DrillPanel, { DRAWER_MIN_W } from './DrillPanel'
 import MultiSelect from './MultiSelect'
+import { Segmented } from '../../ui'
 
 interface Props {
   agentKey: string
@@ -182,8 +183,61 @@ function useDrillPanel(linkKey: string | undefined, filters: BiFilterValues, ini
   return { panel, show, close }
 }
 
+/** 左右分栏的最小宽度：再窄（手机、对话展开后的窄栏）改为「列表 → 明细」两页 */
+const MASTER_MIN_W = 760
+
+/** 元素当前宽度（随窗口 / 分栏变化） */
+function useWidth() {
+  const ref = useRef<HTMLDivElement>(null)
+  const [width, setWidth] = useState(0)
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) return
+    setWidth(el.clientWidth)
+    const ob = new ResizeObserver(() => setWidth(el.clientWidth))
+    ob.observe(el)
+    return () => ob.disconnect()
+  }, [])
+  return { ref, width }
+}
+
+/** 窄屏「列表 → 明细」的开合；手机上占一条历史，返回键先回列表 */
+function useDetailPage(useHistory: boolean, initial: boolean) {
+  const [open, setOpen] = useState(initial)
+  const handle = useRef<OverlayHandle | null>(null)
+  const show = () => {
+    setOpen(true)
+    if (useHistory && !handle.current) {
+      handle.current = openHistoryOverlay('', () => {
+        handle.current = null
+        setOpen(false)
+      })
+    }
+  }
+  const hide = () => {
+    handle.current?.close()
+    handle.current = null
+    setOpen(false)
+  }
+  // 卸载时退掉历史条目；推迟一拍，StrictMode 的「卸载 → 立即重新挂载」不算（同 useDrillPanel）
+  const mounted = useRef(false)
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+      setTimeout(() => {
+        if (mounted.current) return
+        handle.current?.close()
+        handle.current = null
+      }, 0)
+    }
+  }, [])
+  return { open, show, hide }
+}
+
 /**
- * 看板渲染（筛选条 + 栅格卡片）。Agent 运行页与管理端预览共用；
+ * 看板渲染（筛选条 + 栅格卡片）。有「列表样式 + 点行联动」的卡片时左右分栏：左边列表、右边其它卡片；
+ * 卡片写了页签（tab）时顶部显示切换。Agent 运行页与管理端预览共用；
  * 管理端传入草稿看板（queries 为公开元数据），卡片照常经 /bi/query 取真实数据。
  */
 export function DashboardView({
@@ -256,7 +310,7 @@ export function DashboardView({
 
   // ── 手机全屏：横屏查看器，左右滑动切换图表 / 表格卡片 ──
   const [landscapeId, setLandscapeId] = useState<string | null>(null)
-  const swipeCards = useMemo(() => dashboard.cards.filter((c) => c.type !== 'kpi'), [dashboard.cards])
+  const swipeCards = useMemo(() => dashboard.cards.filter((c) => c.type !== 'kpi' && !c.encoding.list), [dashboard.cards])
   const openLandscape = (cardId: string) => {
     enterLandscape() // 须在点击回调里同步调用
     setLandscapeId(cardId)
@@ -288,18 +342,44 @@ export function DashboardView({
     />
   ) : null
 
-  // 点行联动：选中的值写进同名筛选；手机上滚到下一张卡片（明细在表格下面，不滚看不出变化）
+  // ── 页签 ──
+  const tabs = useMemo(() => [...new Set(dashboard.cards.map((c) => c.tab).filter((t): t is string => !!t))], [dashboard.cards])
+  const [pickedTab, setPickedTab] = useState<string | null>(() => initialPanel?.card.tab ?? null)
+  const tab = pickedTab && tabs.includes(pickedTab) ? pickedTab : tabs[0]
+  const visible = tabs.length > 1 ? dashboard.cards.filter((c) => !c.tab || c.tab === tab) : dashboard.cards
+
+  // ── 点行联动：选中的值写进同名筛选；列表样式的卡片作为左侧栏 ──
+  const { ref: rootRef, width: rootWidth } = useWidth()
+  const linkOf = (card: BiCard) => {
+    const name = card.type === 'table' ? card.encoding.selectFilter?.filter : undefined
+    return name && (dashboard.filters || []).some((f) => f.name === name) ? name : undefined
+  }
+  const master = visible.find((c) => c.encoding.list && linkOf(c))
+  const details = master ? visible.filter((c) => c !== master) : visible
+  const wide = pcMode && (rootWidth === 0 || rootWidth >= MASTER_MIN_W)
+  const detail = useDetailPage(!pcMode, !!initialPanel)
+  const showDetail = wide || detail.open || !!panel
+  const [info, setInfo] = useState<{ title: string; subtitle: string } | null>(null)
+  const masterValue = master ? filters[linkOf(master)!] : null
   const gridRef = useRef<HTMLDivElement>(null)
   const selectionOf = (card: BiCard) => {
-    const name = card.type === 'table' ? card.encoding.selectFilter?.filter : undefined
-    if (!name || !(dashboard.filters || []).some((f) => f.name === name)) return undefined
+    const name = linkOf(card)
+    if (!name) return undefined
     return {
       value: String(filters[name] ?? ''),
-      onSelect: (v: string) => {
+      onInfo: card === master ? setInfo : undefined,
+      onSelect: (v: string, auto?: boolean) => {
         setFilter(name, v)
         setLandscapeId(null)
+        if (auto) return
+        if (card === master) {
+          detail.show()
+          if (!wide) requestAnimationFrame(() => rootRef.current?.scrollIntoView({ block: 'start' }))
+          return
+        }
         if (pcMode) return
-        const next = dashboard.cards[dashboard.cards.indexOf(card) + 1]
+        // 手机上滚到下一张卡片（明细在表格下面，不滚看不出变化）
+        const next = visible[visible.indexOf(card) + 1]
         if (next) requestAnimationFrame(() => gridRef.current?.querySelector(`[data-card-id="${next.id}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
       },
     }
@@ -318,8 +398,26 @@ export function DashboardView({
     onRootRows: onCardRows,
   })
 
+  const grid = (cards: BiCard[]) => (
+    <div ref={gridRef} className="grid gap-3" style={{ gridTemplateColumns: 'repeat(12, minmax(0, 1fr))' }}>
+      {cards.map((card) => (
+        <div
+          key={card.id}
+          data-card-id={card.id}
+          style={{ gridColumn: `span ${span(card.layout.w, card.type)} / span ${span(card.layout.w, card.type)}`, alignSelf: card.type === 'kpi' ? 'start' : undefined }}
+          className="min-w-0 flex scroll-mt-20"
+        >
+          {/* 图表/表格撑满行高对齐；KPI 不拉伸，避免与同行图表等高留下大片空白 */}
+          <div className={`flex-1 min-w-0 flex flex-col ${card.type === 'kpi' ? '' : '[&>section]:flex-1'}`}>
+            <BiCardView {...cardProps(card)} onRequestFullscreen={pcMode ? undefined : () => openLandscape(card.id)} />
+          </div>
+        </div>
+      ))}
+    </div>
+  )
+
   return (
-    <div className="flex flex-col gap-4">
+    <div ref={rootRef} className="flex flex-col gap-4 scroll-mt-20">
       {landscapeId && !pcMode && (
         <LandscapeViewer
           cards={swipeCards}
@@ -344,24 +442,38 @@ export function DashboardView({
         </div>
       </div>
 
+      {tabs.length > 1 && (
+        <Segmented size="sm" className="self-start min-w-[14rem]" value={tab} onChange={setPickedTab} options={tabs.map((t) => ({ value: t, label: t }))} />
+      )}
+
       {dashboard.cards.length === 0 ? (
         <p className="text-[13px] text-subtle py-10 text-center">看板暂无可显示的卡片</p>
-      ) : (
-        <div ref={gridRef} className="grid gap-3" style={{ gridTemplateColumns: 'repeat(12, minmax(0, 1fr))' }}>
-          {dashboard.cards.map((card) => (
-            <div
-              key={card.id}
-              data-card-id={card.id}
-              style={{ gridColumn: `span ${span(card.layout.w, card.type)} / span ${span(card.layout.w, card.type)}`, alignSelf: card.type === 'kpi' ? 'start' : undefined }}
-              className="min-w-0 flex scroll-mt-20"
-            >
-              {/* 图表/表格撑满行高对齐；KPI 不拉伸，避免与同行图表等高留下大片空白 */}
-              <div className={`flex-1 min-w-0 flex flex-col ${card.type === 'kpi' ? '' : '[&>section]:flex-1'}`}>
-                <BiCardView {...cardProps(card)} onRequestFullscreen={pcMode ? undefined : () => openLandscape(card.id)} />
+      ) : master ? (
+        <div className="flex items-start gap-3">
+          {/* 窄屏进明细时只隐藏列表，不卸载：返回后分类、搜索、滚动位置都还在 */}
+          <div data-card-id={master.id} className={wide ? 'w-[300px] xl:w-[340px] shrink-0 sticky top-0' : showDetail ? 'hidden' : 'flex-1 min-w-0'}>
+            <BiCardView {...cardProps(master)} listHeight={wide ? 'min(72vh, 760px)' : '68vh'} />
+          </div>
+          {showDetail && (
+            <div className="flex-1 min-w-0 flex flex-col gap-3">
+              <div className="flex items-center gap-2 min-w-0">
+                {!wide && (
+                  <button type="button" onClick={detail.hide} className="shrink-0 flex items-center gap-0.5 pl-1.5 pr-3 py-2 rounded-full border border-line bg-surface text-[13px] text-fg-2">
+                    <ChevronLeft className="w-4 h-4" />
+                    列表
+                  </button>
+                )}
+                <div className="min-w-0">
+                  <h3 className="font-display text-[16px] font-semibold text-fg truncate" title={info?.title}>{info?.title || String(masterValue ?? '')}</h3>
+                  {info?.subtitle && <p className="text-[12px] text-subtle truncate">{info.subtitle}</p>}
+                </div>
               </div>
+              {masterValue ? grid(details) : <p className="text-[13px] text-subtle py-10 text-center">先在列表里选一个</p>}
             </div>
-          ))}
+          )}
         </div>
+      ) : (
+        grid(visible)
       )}
 
       {dashboard.hiddenCards > 0 && (

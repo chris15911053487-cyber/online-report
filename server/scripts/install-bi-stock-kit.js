@@ -2,7 +2,7 @@
  * 安装「物料库存与齐套」看板（定义见 src/bi-templates/stock-kit.js）：
  *   npm run install-bi-stock-kit                        只试运行：只读查询，打印结果，不写库
  *   npm run install-bi-stock-kit -- --install           试运行全部通过后写入
- *   可选：--item=Y01-002                                试运行与看板默认的物料
+ *   可选：--item=Y01-002                                试运行用的物料
  *   可选：--force                                       更新同名的查询 / 图表 / 看板（默认保留已有的）；
  *                                                       查询可见角色、看板首页设置与启用状态沿用现有的
  */
@@ -46,7 +46,7 @@ async function main() {
   const newCharts = tpl.charts.filter((c) => force || !chartMap.has(c.chartKey)).map((c) => must(validateChartInput(c, queryMap), c.label));
   for (const c of newCharts) chartMap.set(c.chartKey, c);
   const keepSettings = oldDashboard ? { homeRoles: oldDashboard.homeRoles, homeSort: oldDashboard.homeSort, enabled: oldDashboard.enabled } : {};
-  const dashboard = must(validateDashboardInput({ ...tpl.buildDashboard({ itemCode }), ...keepSettings }, { charts: chartMap, queries: queryMap }), '看板');
+  const dashboard = must(validateDashboardInput({ ...tpl.buildDashboard(), ...keepSettings }, { charts: chartMap, queries: queryMap }), '看板');
 
   console.log(`试运行：物料 ${itemCode}（只读）`);
   const sample = { itemCode, partCode: itemCode };
@@ -57,7 +57,11 @@ async function main() {
       const t0 = Date.now();
       const r = await executeQuery(pool, q, resolveParams(q.params, sample));
       console.log(`\n✓ ${q.label}（${queryKey}）：${r.rowCount}${r.truncated ? '+' : ''} 行，${((Date.now() - t0) / 1000).toFixed(1)} 秒`);
-      if (queryKey === 'fg_overview') console.log(`  其中含半成品（子件还有下级 BOM）的成品：${r.rows.filter((x) => x.HasSemi).length} 个，没有 BOM 的：${r.rows.filter((x) => x.MaxBuild == null).length} 个`);
+      if (queryKey === 'fg_overview') {
+        const byLevel = r.rows.reduce((m, x) => ({ ...m, [x.StockLevel]: (m[x.StockLevel] || 0) + 1 }), {});
+        console.log(`  库存等级：${Object.entries(byLevel).map(([k, n]) => `${k} ${n}`).join('，')}`);
+        console.log(`  其中含半成品（子件还有下级 BOM）的成品：${r.rows.filter((x) => x.HasSemi).length} 个，没有 BOM 的：${r.rows.filter((x) => x.MaxBuild == null).length} 个`);
+      }
       // 「用到某子件的成品」拿查到的第一个共用子件试
       if (queryKey === 'fg_shared_parts' && r.rows[0]) sample.partCode = r.rows[0].ItemCode;
       if (queryKey !== 'stock_warehouses' && r.rows.length) console.table(r.rows.slice(0, 30));

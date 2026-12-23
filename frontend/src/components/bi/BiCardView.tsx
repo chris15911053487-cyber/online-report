@@ -15,6 +15,7 @@ import { buildChartModel, columnLabel, highlightPoint, sameRow, type BiRow } fro
 import { canDrillFrom, levelView, nextDrillLabel, nextOpensInPanel, popDrillTo, pushDrill, rootStack, type DrillFrame } from '../../utils/biDrill'
 import type { BiPick } from '../../utils/biContext'
 import BiChart from './BiChart'
+import BiListView, { type BiSelection } from './BiListView'
 import { useBiQuery } from './useBiQuery'
 
 
@@ -32,7 +33,9 @@ interface Props {
   /** 明细面板正显示这张卡片哪一行的明细（高亮） */
   selectedRow?: BiRow | null
   /** 点行联动（encoding.selectFilter）：当前选中的值与选中回调；看板没有对应筛选时不传 */
-  selection?: { value: string; onSelect: (value: string) => void }
+  selection?: BiSelection
+  /** 列表样式的高度（分栏时由看板给定）；不写 = 按卡片高度 */
+  listHeight?: number | string
   /** 全屏按钮交给上层（手机横屏查看器）；不传 = 卡片自己原地全屏 */
   onRequestFullscreen?: () => void
   /** 嵌入横屏查看器：铺满父容器，全屏按钮变成「退出」 */
@@ -55,7 +58,7 @@ const hhmm = (iso?: string) => {
   return Number.isNaN(d.getTime()) ? '' : `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
 }
 
-export default function BiCardView({ card, filters, queries, filterText, onPick, onOpenPanel, onOpenTab, selectedRow, selection, onRequestFullscreen, embedded, onRootRows }: Props) {
+export default function BiCardView({ card, filters, queries, filterText, onPick, onOpenPanel, onOpenTab, selectedRow, selection, listHeight, onRequestFullscreen, embedded, onRootRows }: Props) {
   const [stack, setStack] = useState<DrillFrame[]>(() => rootStack(card))
   const view = levelView(card, stack, filters)
   // 参数变化（筛选、下钻）即取数
@@ -110,6 +113,7 @@ export default function BiCardView({ card, filters, queries, filterText, onPick,
   const atRoot = stack.length === 1
   // 点行联动只在卡片顶层生效
   const selectColumn = atRoot && view.type === 'table' && selection ? card.encoding.selectFilter?.column : undefined
+  const list = atRoot && view.type === 'table' ? card.encoding.list : undefined
   const selectRow = (row: BiRow) => {
     const v = selectColumn ? row[selectColumn] : null
     if (v == null || v === '') return
@@ -195,7 +199,7 @@ export default function BiCardView({ card, filters, queries, filterText, onPick,
           >
             <RotateCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
           </button>
-          {card.type !== 'kpi' && (
+          {card.type !== 'kpi' && !list && (
             <button
               type="button"
               onClick={toggleFullscreen}
@@ -257,7 +261,8 @@ export default function BiCardView({ card, filters, queries, filterText, onPick,
                     pickIndex={chart.pickIndex}
                   />
                 )}
-                {view.type === 'table' && (
+                {list && <BiListView rows={rows} list={list} valueColumn={card.encoding.selectFilter?.column} selection={selection} semantics={semantics} height={listHeight ?? bodyHeight} />}
+                {view.type === 'table' && !list && (
                   <TableBody
                     rows={rows}
                     columns={data.columns}
@@ -309,7 +314,7 @@ function KpiBody({ title, enc, row, onClick, clickable }: { title: string; enc: 
             {compareLabel} <span className="num">{formatValue(prev, enc)}</span>
           </span>
         )}
-        {label && <span className="text-subtle truncate">{label}</span>}
+        {label && <span className="text-subtle line-clamp-2" title={label}>{label}</span>}
       </div>
     </>
   )

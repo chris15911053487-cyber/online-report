@@ -69,10 +69,24 @@ export interface BiEncoding {
   searchable?: boolean
   /** 表格：点一行 = 把该行 column 的值写进看板筛选 filter（选中联动其它卡片），代替点击浮层 / 下钻；看板没有这个筛选时不生效 */
   selectFilter?: { filter: string; column: string }
+  /** 表格：按「列表」样式画（一行一条）；同时设了 selectFilter 时看板自动左右分栏：左边列表、右边其它卡片 */
+  list?: BiListDef
   /** 合计：legend 写在图例上（每个系列一个合计）、header 显示在标题下方（饼图画在环中间）、row 表格底部合计行；不写 = 不显示。按全部行合计（不受 topN 截断） */
   sumMode?: BiSumMode
   /** 参与合计的数值列；不写 = 默认（图表：左轴非百分比的数值列；表格：可合计的度量列） */
   sumColumns?: string[]
+}
+
+export type BiListTone = 'danger' | 'warning' | 'success' | 'muted'
+export interface BiListDef {
+  title: string
+  subtitle?: string
+  /** 每条下面的关键数；unit 固定单位、unitColumn 单位取自某列 */
+  metrics?: { column: string; label?: string; unit?: string; unitColumn?: string }[]
+  /** 等级列：值显示成标记，tones 决定颜色，groups 按它的值分类 */
+  level?: string
+  tones?: Record<string, BiListTone>
+  groups?: { label: string; values: string[] }[]
 }
 
 export type BiSumMode = 'legend' | 'header' | 'row'
@@ -118,6 +132,8 @@ export interface BiCard {
   encoding: BiEncoding
   drill: BiDrillLevel[]
   layout: { w: number; h: number }
+  /** 所在页签；看板有两个以上页签时顶部显示切换，不写 = 每个页签都显示 */
+  tab?: string
 }
 
 /** 图表库中的图表：引用一个查询 + 展示方式；参数只写固定值，其余由看板同名筛选提供 */
@@ -142,6 +158,7 @@ export interface BiCardRef {
   title?: string
   params?: Record<string, BiValue>
   layout?: { w: number; h: number }
+  tab?: string
 }
 
 export interface BiOption {

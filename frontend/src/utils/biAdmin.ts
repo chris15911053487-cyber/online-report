@@ -487,7 +487,7 @@ export function cleanEncoding(type: BiCardType, enc: BiEncoding): BiEncoding {
     type === 'kpi'
       ? ['value', 'compare', 'label', 'format', 'unit', 'scale', 'trend']
       : type === 'table'
-        ? ['columns', 'dimension', 'deltaColumns', 'trend', 'barColumns', 'barShared', 'searchable', 'selectFilter', 'sumMode', 'sumColumns']
+        ? ['columns', 'dimension', 'deltaColumns', 'trend', 'barColumns', 'barShared', 'searchable', 'selectFilter', 'list', 'sumMode', 'sumColumns']
         : type === 'waterfall'
           ? ['dimension', 'value', 'horizontal', 'series', 'total', 'subtotals', 'fromZero', 'trend', 'format', 'unit', 'scale', 'labels', 'columns']
           : type === 'sankey'
@@ -607,6 +607,7 @@ function encodingColumns(enc: BiEncoding): string[] {
   for (const v of enc.deltaColumns || []) cols.push(v)
   for (const v of enc.barColumns || []) cols.push(v)
   if (enc.selectFilter?.column) cols.push(enc.selectFilter.column)
+  if (enc.list) for (const c of [enc.list.title, enc.list.subtitle, enc.list.level, ...(enc.list.metrics || []).flatMap((m) => [m.column, m.unitColumn])]) if (c) cols.push(c)
   for (const v of enc.sumColumns || []) cols.push(v)
   for (const c of enc.columns || []) cols.push(c.column)
   return cols
@@ -814,6 +815,7 @@ export function resolveCard(ref: BiCardRef, chart: BiChartDef, filters: BiFilter
     encoding: chart.encoding,
     drill,
     layout: ref.layout || chart.size,
+    ...(ref.tab ? { tab: ref.tab } : {}),
   }
 }
 

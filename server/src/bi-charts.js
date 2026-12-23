@@ -143,6 +143,43 @@ function sankeyProblem(enc, type) {
   return '';
 }
 
+const LIST_TONES = new Set(['danger', 'warning', 'success', 'muted']);
+
+/** 表格的列表样式 { title, subtitle?, metrics?, level?, tones?, groups? }（与前端 utils/bi.ts 的 BiListDef 一致） */
+function normalizeList(input, where) {
+  if (!isPlainObject(input)) return fail(`${where} encoding.list 须为对象`);
+  const out = {};
+  for (const f of ['title', 'subtitle', 'level']) {
+    const c = column(input[f], where, `list.${f}`);
+    if (!c.ok) return c;
+    if (c.value) out[f] = c.value;
+  }
+  if (!out.title) return fail(`${where} 列表样式须设置标题列`);
+  if (input.metrics != null) {
+    if (!Array.isArray(input.metrics) || input.metrics.length > 4) return fail(`${where} encoding.list.metrics 须为 ≤4 项的数组`);
+    out.metrics = [];
+    for (const m of input.metrics) {
+      const c = column(m?.column, where, 'list.metrics');
+      if (!c.ok) return c;
+      if (!c.value) return fail(`${where} encoding.list.metrics 须写列名`);
+      const u = column(m.unitColumn, where, 'list.metrics');
+      if (!u.ok) return u;
+      out.metrics.push({ column: c.value, ...(m.label ? { label: str(m.label, 32) } : {}), ...(m.unit ? { unit: str(m.unit, 16) } : {}), ...(u.value ? { unitColumn: u.value } : {}) });
+    }
+  }
+  if (out.level && input.tones != null) {
+    if (!isPlainObject(input.tones) || Object.keys(input.tones).length > 20) return fail(`${where} encoding.list.tones 须为对象`);
+    for (const v of Object.values(input.tones)) if (!LIST_TONES.has(v)) return fail(`${where} encoding.list.tones 须为 ${[...LIST_TONES].join(' / ')}`);
+    out.tones = { ...input.tones };
+  }
+  if (out.level && input.groups != null) {
+    const ok = Array.isArray(input.groups) && input.groups.length <= 8 && input.groups.every((g) => isPlainObject(g) && str(g.label, 16) && Array.isArray(g.values) && g.values.length <= 20);
+    if (!ok) return fail(`${where} encoding.list.groups 须为 ≤8 项的 { label, values }`);
+    out.groups = input.groups.map((g) => ({ label: str(g.label, 16), values: g.values.map((v) => str(v, 64)) }));
+  }
+  return { ok: true, value: out };
+}
+
 function normalizeEncoding(input, type, where) {
   const e = isPlainObject(input) ? input : {};
   const out = {};
@@ -225,6 +262,11 @@ function normalizeEncoding(input, type, where) {
   if (e.barShared) out.barShared = true;
   // 表格：搜索框；点一行把该行某列的值写进看板筛选（选中联动其它卡片）
   if (e.searchable && type === 'table') out.searchable = true;
+  if (e.list != null && type === 'table') {
+    const l = normalizeList(e.list, where);
+    if (!l.ok) return l;
+    out.list = l.value;
+  }
   if (e.selectFilter != null && e.selectFilter !== '' && type === 'table') {
     if (!isPlainObject(e.selectFilter)) return fail(`${where} encoding.selectFilter 须为 { filter, column }`);
     const filter = str(e.selectFilter.filter, 64);
@@ -390,6 +432,7 @@ function encodingColumns(enc) {
   for (const v of enc.barColumns || []) cols.push(v);
   for (const v of enc.sumColumns || []) cols.push(v);
   if (enc.selectFilter) cols.push(enc.selectFilter.column);
+  if (enc.list) cols.push(...[enc.list.title, enc.list.subtitle, enc.list.level, ...(enc.list.metrics || []).flatMap((m) => [m.column, m.unitColumn])].filter(Boolean));
   for (const c of enc.columns || []) cols.push(c.column);
   return cols;
 }
@@ -527,6 +570,7 @@ function resolveCard(ref, chart, filters, queriesByKey) {
     encoding: chart.encoding,
     drill,
     layout: ref.layout || chart.size || normalizeSize(null, chart.type),
+    ...(ref.tab ? { tab: ref.tab } : {}),
   };
 }
 

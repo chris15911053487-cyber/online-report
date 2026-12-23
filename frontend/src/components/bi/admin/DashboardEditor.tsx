@@ -406,7 +406,7 @@ function CardRefEditor({
           placeholder="请选择图表…"
           onChange={(k) => {
             const c = charts.find((x) => x.chartKey === k)
-            onChange({ id: cardRef.id, chartKey: k, layout: c ? { ...c.size } : cardRef.layout })
+            onChange({ id: cardRef.id, chartKey: k, layout: c ? { ...c.size } : cardRef.layout, tab: cardRef.tab })
           }}
         />
       </Field>
@@ -415,6 +415,9 @@ function CardRefEditor({
           <div className="grid grid-cols-2 gap-2">
             <Field label="标题" hint="不填用图表标题">
               <Input value={cardRef.title || ''} placeholder={chart.label} onChange={(e) => onChange({ ...cardRef, title: e.target.value || undefined })} />
+            </Field>
+            <Field label="页签" hint="可不填。填了两个以上不同页签时，看板顶部显示切换">
+              <Input value={cardRef.tab || ''} placeholder="不分页签" onChange={(e) => onChange({ ...cardRef, tab: e.target.value || undefined })} />
             </Field>
             <Field label="宽度 / 高度">
               <div className="grid grid-cols-2 gap-2">

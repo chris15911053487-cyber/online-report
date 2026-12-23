@@ -134,6 +134,8 @@ function normalizeCardRefs(input, filters, knownCharts) {
     const ref = { id, chartKey };
     const title = str(raw.title, 64);
     if (title) ref.title = title;
+    const tab = str(raw.tab, 16);
+    if (tab) ref.tab = tab;
     if (Object.keys(pm.value).length > 0) ref.params = pm.value;
     if (isPlainObject(raw.layout)) {
       ref.layout = {

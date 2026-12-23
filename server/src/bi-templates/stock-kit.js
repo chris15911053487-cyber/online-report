@@ -19,6 +19,10 @@ const USAGE_TYPES = '(13, 14, 15, 16, 60)';
 const USED_WHERE = `M.TransType IN ${USAGE_TYPES} AND M.DocDate > DATEADD(YEAR, -1, ${TODAY}) AND ${whsIn('M.Warehouse')}`;
 /** 成品的物料组编码（OITM.ItmsGrpCod） */
 const FINISHED_GROUP = 100;
+/** 常用品：近 12 个月里至少有这么多个月出过库；常用品按库存够用天数分等级 */
+const COMMON_MIN_MONTHS = 6;
+const URGENT_DAYS = 15;
+const LOW_DAYS = 30;
 const isFinished = (t) => `${t}.ItmsGrpCod = ${FINISHED_GROUP} AND ISNULL(${t}.frozenFor, 'N') <> 'Y'`;
 
 const P_ITEM = { name: 'itemCode', type: 'string', label: '物料编码', required: true };
@@ -78,7 +82,8 @@ const supplyCte = (fgWhere) => `WITH Fg AS (
   FROM OITW W WHERE ${whsIn('W.WhsCode')}
   GROUP BY W.ItemCode
 ), Used AS (
-  SELECT M.ItemCode, SUM(M.OutQty - M.InQty) AS UsedQty
+  SELECT M.ItemCode, SUM(M.OutQty - M.InQty) AS UsedQty,
+    COUNT(DISTINCT CASE WHEN M.TransType IN (13, 15, 60) AND M.OutQty > 0 THEN CONVERT(char(7), M.DocDate, 120) END) AS OutMonths
   FROM OINM M INNER JOIN Fg F ON F.ItemCode = M.ItemCode
   WHERE ${USED_WHERE}
   GROUP BY M.ItemCode
@@ -110,7 +115,7 @@ const supplyCte = (fgWhere) => `WITH Fg AS (
   SELECT F.ItemCode, F.ItemName, F.Uom, ISNULL(S.OnHand, 0) AS OnHand, ISNULL(S.Committed, 0) AS Committed,
     ISNULL(S.OnHand, 0) - ISNULL(S.Committed, 0) AS Available, R.MaxBuild,
     ISNULL(S.OnHand, 0) - ISNULL(S.Committed, 0) + ISNULL(R.MaxBuild, 0) AS TotalSupply,
-    ISNULL(U.UsedQty, 0) AS UsedQty,
+    ISNULL(U.UsedQty, 0) AS UsedQty, ISNULL(U.OutMonths, 0) AS OutMonths,
     CASE WHEN R.ItemCode IS NULL THEN N'无 BOM' ELSE R.ItemCode + N' ' + ISNULL(R.ItemName, N'') END AS Bottleneck,
     ISNULL(H.FgCount, 0) AS SharedBy, ISNULL(R.SemiCount, 0) AS SemiCount
   FROM Fg F
@@ -123,6 +128,9 @@ const supplyCte = (fgWhere) => `WITH Fg AS (
     CASE WHEN C.UsedQty > 0 THEN CASE WHEN C.Available <= 0 THEN 0 ELSE C.Available * 365.0 / C.UsedQty END END AS StockDays,
     CASE WHEN C.UsedQty > 0 THEN CASE WHEN C.TotalSupply <= 0 THEN 0 ELSE C.TotalSupply * 365.0 / C.UsedQty END END AS SupplyDays
   FROM Calc C
+), Leveled AS (
+  SELECT S.*, CASE WHEN S.OutMonths < ${COMMON_MIN_MONTHS} THEN 4 WHEN S.StockDays < ${URGENT_DAYS} THEN 1 WHEN S.StockDays < ${LOW_DAYS} THEN 2 ELSE 3 END AS LevelNo
+  FROM Supply S
 )`;
 const SUPPLY_NOTE = '可用 = 现存 - 已承诺；齐套可加工 = 各子件「可用 ÷ 单位用量」的最小值，只算 BOM 直接子件的现有库存，不含在途，半成品不再往下拆；合计可供 = 可用 + 齐套可加工；月均消耗 = 近 12 个月销售出库与发货（含生产领料）扣退货后 ÷ 12，不含调拨。';
 
@@ -149,14 +157,19 @@ ORDER BY T0.WhsCode`,
 SELECT T0.ItemCode, T0.ItemName, T0.Uom, T0.OnHand, T0.Committed, T0.Available, T0.MaxBuild, T0.TotalSupply,
   T0.MonthlyUse, T0.StockDays, T0.SupplyDays, T0.Bottleneck, T0.SharedBy,
   CASE WHEN T0.SupplyDays IS NULL THEN N'近 12 个月没有消耗'
-    ELSE N'约够 ' + CAST(CAST(T0.SupplyDays AS INT) AS NVARCHAR(20)) + N' 天' END AS SupplyText
+    ELSE N'约够 ' + CAST(CAST(T0.SupplyDays AS INT) AS NVARCHAR(20)) + N' 天' END AS SupplyText,
+  CASE WHEN T0.StockDays IS NULL THEN N'近 12 个月没有消耗'
+    ELSE N'约够 ' + CAST(CAST(T0.StockDays AS INT) AS NVARCHAR(20)) + N' 天，月均用 ' + CAST(CAST(T0.MonthlyUse AS DECIMAL(18, 1)) AS NVARCHAR(30)) + N' ' + ISNULL(T0.Uom, N'') END AS StockText,
+  CASE WHEN T0.SharedBy > 1 THEN N'瓶颈：' + T0.Bottleneck + N'（' + CAST(T0.SharedBy AS NVARCHAR(20)) + N' 个成品共用）'
+    WHEN T0.MaxBuild IS NULL THEN T0.Bottleneck ELSE N'瓶颈：' + T0.Bottleneck END AS BottleneckText
 FROM Supply T0`,
     params: [P_ITEM, P_WHS],
     columns: [
       attr('ItemCode', '物料编码'), dim('ItemName', '物料名称'), attr('Uom', '单位'), num('OnHand', '现存'),
       num('Committed', '已承诺'), num('Available', '可用'), num('MaxBuild', '齐套可加工'), num('TotalSupply', '合计可供'),
       num('MonthlyUse', '月均消耗'), num('StockDays', '库存够用天数', 'integer'), num('SupplyDays', '合计够用天数', 'integer'),
-      attr('Bottleneck', '瓶颈料'), num('SharedBy', '瓶颈料被几个成品用', 'integer'), attr('SupplyText', '够用多久'),
+      attr('Bottleneck', '瓶颈料'), num('SharedBy', '瓶颈料被几个成品用', 'integer'), attr('SupplyText', '合计够用多久'),
+      attr('StockText', '库存够用多久'), attr('BottleneckText', '瓶颈说明'),
     ],
     caliberNote: SUPPLY_NOTE,
     sampleQuestions: ['Y01-002 还有多少库存，还能加工多少？', 'AS168 的库存还能用多少天？', '生产 AS168 的瓶颈料是什么？'],
@@ -168,19 +181,21 @@ FROM Supply T0`,
     sqlText: `${supplyCte(isFinished('T0'))}
 SELECT T0.ItemCode, T0.ItemName, T0.Uom, T0.Available, T0.MaxBuild, T0.TotalSupply, T0.MonthlyUse,
   T0.StockDays, T0.SupplyDays, T0.Bottleneck, T0.SharedBy,
-  CASE WHEN T0.SemiCount > 0 THEN N'有' ELSE N'' END AS HasSemi
-FROM Supply T0
+  CASE WHEN T0.SemiCount > 0 THEN N'有' ELSE N'' END AS HasSemi,
+  CASE T0.LevelNo WHEN 1 THEN N'紧急' WHEN 2 THEN N'偏低' WHEN 3 THEN N'充足' ELSE N'不常用' END AS StockLevel, T0.OutMonths
+FROM Leveled T0
 WHERE T0.OnHand <> 0 OR T0.Committed <> 0 OR T0.UsedQty > 0
-ORDER BY CASE WHEN T0.StockDays IS NULL THEN 1 ELSE 0 END, T0.StockDays, T0.ItemCode`,
+ORDER BY T0.LevelNo, CASE WHEN T0.StockDays IS NULL THEN 1 ELSE 0 END, T0.StockDays, T0.ItemCode`,
     params: [P_WHS],
     columns: [
       attr('ItemCode', '成品编码'), dim('ItemName', '成品名称'), attr('Uom', '单位'), num('Available', '可用'),
       num('MaxBuild', '齐套可加工'), num('TotalSupply', '合计可供'), num('MonthlyUse', '月均消耗'),
       num('StockDays', '库存够用天数', 'integer'), num('SupplyDays', '合计够用天数', 'integer'),
       dim('Bottleneck', '瓶颈料'), num('SharedBy', '瓶颈料被几个成品用', 'integer'), attr('HasSemi', '含半成品'),
+      dim('StockLevel', '库存等级'), num('OutMonths', '近一年出库月数', 'integer'),
     ],
-    caliberNote: `成品 = 物料组编码 ${FINISHED_GROUP}（不含已冻结）；没有库存、没有承诺、近 12 个月也没消耗的不列。每个成品的可加工数量按「只做这一个」算，瓶颈料共用时不能相加。${SUPPLY_NOTE}`,
-    sampleQuestions: ['哪些成品快断货了？', '所有成品各还能加工多少？'],
+    caliberNote: `库存等级：近 12 个月有 ${COMMON_MIN_MONTHS} 个月以上出库的算常用品，可用库存够用不到 ${URGENT_DAYS} 天为紧急、${URGENT_DAYS}～${LOW_DAYS} 天为偏低、${LOW_DAYS} 天以上为充足，其余为不常用。成品 = 物料组编码 ${FINISHED_GROUP}（不含已冻结）；没有库存、没有承诺、近 12 个月也没消耗的不列。每个成品的可加工数量按「只做这一个」算，瓶颈料共用时不能相加。${SUPPLY_NOTE}`,
+    sampleQuestions: ['哪些常用成品快断货了？', '所有成品各还能加工多少？'],
   },
   {
     queryKey: 'fg_shared_parts',
@@ -377,17 +392,26 @@ const nextLevel = (label) => ({ ...KIT_TABLE, label, bind: { itemCode: 'ItemCode
 
 const charts = [
   {
-    chartKey: 'fg_overview', label: '成品总览', subtitle: '快断货的排最前；点一行，下面显示它的明细。可加工按只做这一个成品算，瓶颈料共用时不能相加',
-    type: 'table', queryKey: 'fg_overview',
+    chartKey: 'fg_overview', label: '成品', type: 'table', queryKey: 'fg_overview',
     encoding: {
-      columns: ['ItemCode', 'ItemName', 'Uom', 'Available', 'MaxBuild', 'TotalSupply', 'MonthlyUse', 'StockDays', 'Bottleneck', 'SharedBy', 'HasSemi'],
-      searchable: true, selectFilter: { filter: 'itemCode', column: 'ItemCode' },
+      columns: ['ItemCode', 'ItemName', 'StockLevel', 'Uom', 'Available', 'MaxBuild', 'TotalSupply', 'MonthlyUse', 'StockDays', 'Bottleneck', 'SharedBy', 'HasSemi'],
+      selectFilter: { filter: 'itemCode', column: 'ItemCode' },
+      list: {
+        title: 'ItemName', subtitle: 'ItemCode', level: 'StockLevel',
+        metrics: [{ column: 'Available', label: '可用', unitColumn: 'Uom' }, { column: 'StockDays', label: '够用', unit: '天' }],
+        tones: { 紧急: 'danger', 偏低: 'warning', 充足: 'success', 不常用: 'muted' },
+        groups: [
+          { label: '需关注', values: ['紧急', '偏低'] },
+          { label: '常用', values: ['紧急', '偏低', '充足'] },
+          { label: '不常用', values: ['不常用'] },
+        ],
+      },
     },
-    size: { w: 12, h: 3 },
+    size: { w: 12, h: 4 },
   },
   {
     chartKey: 'stock_available', label: '成品可用', type: 'kpi', queryKey: 'item_supply',
-    encoding: { value: 'Available', label: 'ItemName' }, size: { w: 4, h: 1 },
+    encoding: { value: 'Available', label: 'StockText' }, size: { w: 4, h: 1 },
     drill: [
       { queryKey: 'stock_by_warehouse', label: '分仓库存', type: 'table', encoding: { columns: ['WhsCode', 'WhsName', 'OnHand', 'Committed', 'Available'] } },
       {
@@ -398,7 +422,7 @@ const charts = [
   },
   {
     chartKey: 'kit_max_build', label: '齐套还能加工', type: 'kpi', queryKey: 'item_supply',
-    encoding: { value: 'MaxBuild', label: 'Bottleneck' }, size: { w: 4, h: 1 },
+    encoding: { value: 'MaxBuild', label: 'BottleneckText' }, size: { w: 4, h: 1 },
     drill: [{
       queryKey: 'bom_open_supply', label: '子件在途明细', type: 'table',
       encoding: { columns: ['ItemCode', 'ItemName', 'SourceType', 'DocNum', 'Supplier', 'OpenQty', 'DueDate', 'OverdueDays'] },
@@ -413,31 +437,30 @@ const charts = [
     }],
   },
   {
-    chartKey: 'kit_lines', label: '{itemCode} 子件库存与够做多少', subtitle: '条最短、排最前的是瓶颈料；有下级 BOM 的行可以点开', ...KIT_TABLE,
+    chartKey: 'kit_lines', label: '子件库存与够做多少', subtitle: '条最短、排最前的是瓶颈料；有下级 BOM 的行可以点开', ...KIT_TABLE,
     drill: [nextLevel('下级 BOM'), nextLevel('再下一级 BOM')],
   },
   {
-    chartKey: 'fg_shared_parts', label: '共用子件', subtitle: '全部成品的共用料，不随上面选中变化；快用完的排最前，点一行看哪些成品在用',
+    chartKey: 'fg_shared_parts', label: '共用子件', subtitle: '被 2 个以上成品使用的料，快用完的排最前；点一行看哪些成品在用',
     type: 'table', queryKey: 'fg_shared_parts',
     encoding: { columns: ['ItemCode', 'ItemName', 'Uom', 'FgCount', 'Available', 'OnOrder', 'MonthlyUse', 'StockDays'], searchable: true },
     drill: [{
       queryKey: 'fg_using_part', label: '用到它的成品', type: 'table', bind: { partCode: 'ItemCode' },
       encoding: { columns: ['ItemCode', 'ItemName', 'Uom', 'UnitQty', 'Available', 'MonthlyUse'] },
-    }], size: { w: 12, h: 3 },
+    }], size: { w: 12, h: 4 },
   },
 ];
 
-/** @param {{ itemCode?: string }} [opts] 筛选默认值 */
-function buildDashboard({ itemCode = 'Y01-002' } = {}) {
+function buildDashboard() {
   return {
     dashboardKey: 'stock_kit',
     label: '物料库存与齐套',
-    description: '先看全部成品，点一行或搜索选中一个，下面看它可用多少、齐套还能加工多少、子件够不够',
+    description: '选一个成品，看可用多少、齐套还能加工多少、子件够不够',
     filters: [
-      // 不显示在筛选条：由成品总览点行选中
-      { name: 'itemCode', label: '当前物料', type: 'string', default: itemCode, hidden: true },
+      // 不显示在筛选条：由左侧列表选中；没有默认值 = 打开时选当前分类的第一个
+      { name: 'itemCode', label: '当前物料', type: 'string', hidden: true },
     ],
-    cards: charts.map((c) => ({ chartKey: c.chartKey })),
+    cards: charts.map((c) => ({ chartKey: c.chartKey, tab: c.chartKey === 'fg_shared_parts' ? '共用子件' : '成品' })),
     homeRoles: ['admin'],
     homeSort: 50,
     enabled: true,
