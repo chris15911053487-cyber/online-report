@@ -22,6 +22,7 @@ test('库存与齐套模板：查询、图表、看板都通过保存时的校�
   assert.ok(r.ok, r.error);
   assert.equal(r.value.cards.length, tpl.charts.length);
   assert.equal(r.value.filters[0].default, 'A1');
+  assert.deepEqual(r.value.filters.map((f) => [f.name, f.hidden]), [['itemCode', true]]);
   for (const q of queries.values()) for (const p of q.params) if (p.name === 'planQty') assert.equal(p.required, false);
 });
 

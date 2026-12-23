@@ -160,6 +160,8 @@ export interface BiFilter {
   name: string
   label: string
   type: 'month' | 'year' | 'date' | 'string' | 'select'
+  /** 不在筛选条显示：值只由表格点行联动（encoding.selectFilter）改 */
+  hidden?: boolean
   /** 多选（仅下拉）：值为数组，只能传给多选参数；不选 = 全部 */
   multiple?: boolean
   default?: BiValue

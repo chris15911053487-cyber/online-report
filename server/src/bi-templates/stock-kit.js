@@ -7,7 +7,7 @@
  * - 计划数量可不填：不填时需求量、缺口为空，状态按「够不够做 1 个」判断；可产量与计划数量无关，始终有值
  * - 只展开一层；半成品点行下钻看它自己的 BOM
  * - 成品 = 物料组编码 FINISHED_GROUP；各成品的可加工数量都按「只做这一个」算，共用子件时不能相加
- * - 仓库筛选不选 = 全部仓库
+ * - 看板按全部仓库算；查询保留可选参数 whs（不传 = 全部），供下钻批次、Agent 提问限定仓库
  */
 const TODAY = 'CAST(DATEADD(HOUR, 8, SYSUTCDATETIME()) AS date)';
 // 多选参数绑定为 JSON 数组文本 ["01","02"]；按带引号的编码查找，不用 OPENJSON（SQL Server 2016 / 兼容级别 130 以下没有）
@@ -434,11 +434,8 @@ function buildDashboard({ itemCode = 'Y01-002' } = {}) {
     label: '物料库存与齐套',
     description: '先看全部成品，点一行或搜索选中一个，下面看它可用多少、齐套还能加工多少、子件够不够',
     filters: [
-      { name: 'itemCode', label: '当前物料', type: 'string', default: itemCode },
-      {
-        name: 'whs', label: '仓库', type: 'select', multiple: true,
-        optionsQuery: { queryKey: 'stock_warehouses', valueColumn: 'WhsCode', labelColumn: 'WhsName' },
-      },
+      // 不显示在筛选条：由成品总览点行选中
+      { name: 'itemCode', label: '当前物料', type: 'string', default: itemCode, hidden: true },
     ],
     cards: charts.map((c) => ({ chartKey: c.chartKey })),
     homeRoles: ['admin'],

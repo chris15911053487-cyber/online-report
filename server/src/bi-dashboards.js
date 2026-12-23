@@ -60,6 +60,8 @@ function normalizeFilters(input) {
     const type = str(raw.type || 'string', 16).toLowerCase();
     if (!FILTER_TYPES.has(type)) return fail(`筛选项「${name}」type 须为 month / year / date / string / select`);
     const f = { name, label: str(raw.label || name, 64), type };
+    // 隐藏：筛选条不显示，只由表格点行联动（encoding.selectFilter）改值
+    if (raw.hidden === true) f.hidden = true;
     // 多选（仅下拉）：值为数组，只能传给多选参数；默认值可写数组，不写 = 全部
     if (raw.multiple === true) {
       if (type !== 'select') return fail(`筛选项「${name}」只有下拉能多选`);

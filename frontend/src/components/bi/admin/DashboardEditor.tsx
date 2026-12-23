@@ -201,6 +201,10 @@ function FiltersEditor({
                     </td>
                     <td className={tdClass}>
                       <input className={compactInputClass} aria-label="筛选显示名" value={f.label} onChange={(e) => patch(i, { label: e.target.value })} />
+                      <label className="mt-1 flex items-center gap-1 text-[11px] text-subtle whitespace-nowrap" title="看板顶部不显示这个筛选，值只由表格的「点行联动」来改">
+                        <input type="checkbox" checked={!!f.hidden} onChange={(e) => patch(i, { hidden: e.target.checked || undefined })} />
+                        隐藏
+                      </label>
                     </td>
                     <td className={tdClass}>
                       <select

@@ -383,10 +383,11 @@ export function FilterBar({
   onChange: (name: string, v: BiValue) => void
   loaded: { loaded: Record<string, BiOption[]>; errors: Record<string, string> }
 }) {
-  if (filters.length === 0) return null
+  const shown = filters.filter((f) => !f.hidden)
+  if (shown.length === 0) return null
   return (
     <div className="flex items-end gap-2 flex-wrap" role="group" aria-label="看板筛选">
-      {filters.map((f) => (
+      {shown.map((f) => (
         <FilterInput
           key={f.name}
           filter={f}
