@@ -1,14 +1,16 @@
 /**
  * 表格的「列表」样式（encoding.list）：每行一条 = 标题 + 副标题 + 几个关键数 + 等级标记，用作看板左侧的选择列表。
  * 上方分类页签按等级列分组（默认停在第一个有数据的分类）+ 单个等级筛选（再点一次取消）+ 搜索框；搜索时在全部行里找，不受筛选限制。
+ * 每列可再筛选（表头点列名；窄了没有表头，改为一排按钮），与分类 / 搜索叠加。
  * 够宽时一条一行（带表头），窄了改成多行。
  * 还没选中任何一条时自动选当前分类的第一条（auto = true，手机上不因此跳进明细）。
  */
 import { useEffect, useState } from 'react'
 import { Search } from 'lucide-react'
 import { formatValue, type BiColumnSemantic, type BiListDef, type BiListTone } from '../../utils/bi'
-import { filterRows, listFilters, type ListGroup } from '../../utils/biTable'
+import { applyColumnFilters, filterRows, isColumnFilterOn, listFilters, type ColumnFilterValue, type ListGroup } from '../../utils/biTable'
 import type { BiRow } from '../../utils/biOption'
+import ColumnFilter from './ColumnFilter'
 import { useWidth } from '../../hooks/useWidth'
 
 export interface BiSelection {
@@ -51,7 +53,10 @@ export default function BiListView({
   const levelOf = (r: BiRow) => (list.level ? text(r[list.level]) : '')
   const { groups, levels } = listFilters(rows, list)
   const group = [...groups, ...levels].find((g) => g.label === picked) ?? groups.find((g) => g.rows.length > 0)
-  const shown = search.trim() ? filterRows(rows, Object.keys(rows[0] || {}).map((column) => ({ column })), search, {}) : (group?.rows ?? rows)
+  const base = search.trim() ? filterRows(rows, Object.keys(rows[0] || {}).map((column) => ({ column })), search, {}) : (group?.rows ?? rows)
+  const [colFilters, setColFilters] = useState<Record<string, ColumnFilterValue>>({})
+  const shown = applyColumnFilters(base, colFilters, semantics)
+  const colFiltered = Object.values(colFilters).some(isColumnFilterOn)
 
   const keyOf = (r?: BiRow) => (r && valueColumn ? text(r[valueColumn]) : '')
   const current = selection?.value ? rows.find((r) => keyOf(r) === selection.value) : undefined
@@ -75,6 +80,7 @@ export default function BiListView({
     const sem = semantics.find((x) => x.column === m.column)
     return {
       column: m.column,
+      fixedUnit: m.unit,
       label: m.label || sem?.label || m.column,
       value: (r: BiRow) => formatValue(r[m.column], { format: sem?.format, scale: sem?.scale }),
       unit: (r: BiRow) => (r[m.column] == null ? '' : m.unit || (m.unitColumn ? text(r[m.unitColumn]) : '')),
@@ -83,11 +89,25 @@ export default function BiListView({
   const labelOf = (c?: string) => semantics.find((x) => x.column === c)?.label || c
   // 按全部行估宽，切换筛选时列不跳动
   const columns = [
-    ...(list.level ? [fitWidth(['状态', ...rows.map((r) => `${levelOf(r)} `)])] : []),
+    ...(list.level ? [fitWidth(['状态  ', ...rows.map((r) => `${levelOf(r)} `)])] : []),
     'minmax(0,1fr)',
-    ...(list.subtitle ? [fitWidth(rows.map((r) => text(r[list.subtitle!])))] : []),
-    ...metrics.map((m) => fitWidth([m.label, ...rows.map((r) => `${m.value(r)} ${m.unit(r)}`)])),
+    ...(list.subtitle ? [fitWidth([`${labelOf(list.subtitle)}  `, ...rows.map((r) => text(r[list.subtitle!]))])] : []),
+    ...metrics.map((m) => fitWidth([`${m.label}  `, ...rows.map((r) => `${m.value(r)} ${m.unit(r)}`)])),
   ].join(' ')
+
+  const setColFilter = (column: string) => (v: ColumnFilterValue) => setColFilters((f) => ({ ...f, [column]: v }))
+  const filterOf = (column: string) => ({ value: colFilters[column], onChange: setColFilter(column) })
+  // 状态只列当前分类里有的；已勾选的始终保留，方便取消
+  const levelCount = new Map((list.level ? colFilters[list.level]?.values ?? [] : []).map((v) => [v, 0]))
+  if (list.level) for (const r of base) levelCount.set(levelOf(r), (levelCount.get(levelOf(r)) ?? 0) + 1)
+  const headers = (
+    <>
+      {list.level && <ColumnFilter label="状态" kind="values" options={[...levelCount].map(([value, count]) => ({ value, count }))} {...filterOf(list.level)} />}
+      <ColumnFilter label={labelOf(list.title) ?? ''} kind="text" {...filterOf(list.title)} />
+      {list.subtitle && <ColumnFilter label={labelOf(list.subtitle) ?? ''} kind="text" {...filterOf(list.subtitle)} />}
+      {metrics.map((m) => <ColumnFilter key={m.column} label={m.label} kind="number" unit={m.fixedUnit} className="justify-end" {...filterOf(m.column)} />)}
+    </>
+  )
 
   const chip = (g: ListGroup, isLevel: boolean) => {
     const on = !search.trim() && g.label === group?.label
@@ -99,6 +119,8 @@ export default function BiListView({
         onClick={() => {
           setPicked(isLevel && on ? null : g.label)
           setSearch('')
+          // 换了分类，原来勾的状态多半对不上，清掉；其它列的条件保留
+          if (list.level) setColFilter(list.level)({})
         }}
         className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[12px] whitespace-nowrap transition-colors ${on ? 'bg-primary text-primary-fg font-medium' : 'bg-surface-2 text-muted hover:text-fg'}`}
       >
@@ -131,16 +153,14 @@ export default function BiListView({
           onChange={(e) => setSearch(e.target.value)}
         />
       </label>
+      {!oneLine && rows.length > 0 && <div role="group" aria-label="按列筛选" className="flex flex-wrap gap-x-4 gap-y-1 shrink-0 px-1 text-[12px] leading-7 text-muted">{headers}</div>}
       <ul className="min-h-0 overflow-y-auto border border-line rounded-lg divide-y divide-line" aria-label="列表">
-        {oneLine && shown.length > 0 && (
-          <li aria-hidden className="sticky top-0 z-[1] grid gap-x-2 pl-[15px] pr-3 py-1.5 bg-surface-2 text-[11.5px] text-muted" style={{ gridTemplateColumns: columns }}>
-            {list.level && <span>状态</span>}
-            <span>{labelOf(list.title)}</span>
-            {list.subtitle && <span className="truncate">{labelOf(list.subtitle)}</span>}
-            {metrics.map((m) => <span key={m.column} className="text-right truncate">{m.label}</span>)}
+        {oneLine && rows.length > 0 && (
+          <li className="sticky top-0 z-[1] grid gap-x-2 pl-[15px] pr-3 py-1.5 bg-surface-2 text-[11.5px] text-muted" style={{ gridTemplateColumns: columns }}>
+            {headers}
           </li>
         )}
-        {shown.length === 0 && <li className="text-[12px] text-subtle py-8 text-center">{search.trim() ? `没有找到「${search.trim()}」` : '这一类暂时没有'}</li>}
+        {shown.length === 0 && <li className="text-[12px] text-subtle py-8 text-center">{colFiltered && base.length > 0 ? '没有符合列筛选条件的' : search.trim() ? `没有找到「${search.trim()}」` : '这一类暂时没有'}</li>}
         {shown.map((r, i) => {
           const key = keyOf(r)
           const on = !!key && key === selection?.value
@@ -193,6 +213,14 @@ export default function BiListView({
           )
         })}
       </ul>
+      {colFiltered && (
+        <p className="flex items-center justify-between shrink-0 px-1 text-[12px] text-muted">
+          <span>
+            列筛选后 <b className="num font-semibold text-fg-2">{shown.length}</b> / <span className="num">{base.length}</span> 条
+          </span>
+          <button type="button" className="text-primary" onClick={() => setColFilters({})}>清除列筛选</button>
+        </p>
+      )}
     </div>
   )
 }

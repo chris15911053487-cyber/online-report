@@ -289,7 +289,7 @@ cd frontend && npm run lint:colors    # 检查是否有写死的颜色（主题�
 | 查询编辑器 SQL 下方 **AI 修改** | 一句话改口径（「扣掉退货」「改成不含税」「加一个销售员参数」）→ 改 SQL、同步参数 / 列 / 口径并试运行；去掉的输出列会提醒（图表可能引用）；可撤销 |
 | 查询编辑器「⑤ 输出列」**AI 补全语义** | 试运行拿到输出列与样例，补列的中文名 / 角色 / 格式、说明、口径、示例问法；**只填空着的**，已填写的不动；可撤销 |
 
-**看板模板「物料库存与齐套」**：定义在 `server/src/bi-templates/stock-kit.js`（10 条查询 + 6 张图表 + 看板 `stock_kit`，筛选只有隐藏的 `itemCode`；成品总览（物料组 `FINISHED_GROUP` = 100，按近 12 个月出库月数和够用天数分等级）左侧列表 → 右侧单个成品明细，共用子件单独一个页签），由 `server/scripts/install-bi-stock-kit.js` 安装：`npm run install-bi-stock-kit` 只试运行，加 `-- --install` 才写入，任何一条查询报错就不写；`--item=` 设试运行用的物料，`--force` 更新同名定义（沿用现有查询角色、看板首页设置）。默认仅管理员可见并显示在管理员首页。口径见该文件头部注释。
+**看板模板「物料库存与齐套」**：定义在 `server/src/bi-templates/stock-kit.js`（10 条查询 + 7 张图表 + 看板 `stock_kit`，筛选只有隐藏的 `itemCode`；成品总览（物料组 `FINISHED_GROUP` = 100，按近 12 个月出库月数和够用天数分等级）左侧列表 → 右侧单个成品明细，共用子件单独一个页签），由 `server/scripts/install-bi-stock-kit.js` 安装：`npm run install-bi-stock-kit` 只试运行，加 `-- --install` 才写入，任何一条查询报错就不写；`--item=` 设试运行用的物料，`--force` 更新同名定义（沿用现有查询角色、看板首页设置）。默认仅管理员可见并显示在管理员首页。口径见该文件头部注释。
 
 **📌 对话结果收藏到看板**（仅管理员）：Agent 页结果卡片、AI 助手回答下方，凡本轮用 `run_sql` 临时查出的数，都显示「收藏到看板」。点击后**新标签页**打开「BI 看板管理」（对话页不动），弹窗展示原问题与 SQL →「AI 整理成查询」：保持口径，把写死的月份 / 日期 / 编码改成参数（如 GETDATE 推算的上月 → `@period`，`TOP 5` → `TOP (@top)` 默认 5），补名称、口径、列语义、示例问法（第一条用原问法），推荐 1~3 张图表 → 试运行与自我修正同 AI 起草 → 之后同样是确认查询 → 确认图表。SQL 经 `localStorage`（`bi_pending_pin`，10 分钟内有效，读到即清除）传给新标签页。接口 `POST /admin/bi/ai/draft-from-sql`（`{ sql, question }`）。
 
@@ -341,7 +341,7 @@ cd frontend && npm run lint:colors    # 检查是否有写死的颜色（主题�
 
 图表合计：`encoding.sumMode` = `legend`（图例上每个系列名后带合计，单系列也显示图例）/ `header`（标题下方「合计 …」；饼图画在环中间）/ `row`（表格底部合计行），不写为不显示；各类型可选值见 `utils/bi.ts` 的 `sumModesFor`（bar/line：legend、header；pie：header；table：row；KPI / 瀑布图 / 桑基图不支持）。`sumColumns` 指定合计列（须是数值列，表格须在显示列中），不写 = 左轴非百分比数值列（`defaultSumColumns`；表格为可合计的度量列 `summableColumns`）；`series` 长表时按系列分组合计第一个数值列。按 topN 截断前的全部行合计（`chartTotals`）。前后端同一校验：`bi-charts.js` 的 `sumProblem`、`utils/biAdmin.ts` 同名函数。
 
-表格搜索与点行联动：`encoding.searchable`（卡片内搜索框）、`encoding.selectFilter` = `{ filter, column }`（点行把该列的值写进看板筛选，其它卡片联动；`DashboardView` 的 `selectionOf`，看板没有该筛选时不生效，生效时代替点击浮层 / 下钻）。筛选定义 `hidden: true` 不在筛选条显示，只由点行联动改值。列表样式：`encoding.list` = `{ title, subtitle?, metrics?, level?, tones?, groups? }`（`BiListView.tsx`，列表够宽时一条一行，窄了改多行；等级颜色 + 分类 + 按 `tones` 自动列出的单个等级筛选），与 `selectFilter` 同用时 `DashboardView` 自动左右分栏，看板宽度不足 760px 或手机改为「列表 → 明细」两页；目前只能由模板配置，图表表单里可改回普通表格。看板卡片 `tab` = 页签名，两个以上时顶部显示切换。
+表格搜索与点行联动：`encoding.searchable`（卡片内搜索框）、`encoding.selectFilter` = `{ filter, column }`（点行把该列的值写进看板筛选，其它卡片联动；`DashboardView` 的 `selectionOf`，看板没有该筛选时不生效，生效时代替点击浮层 / 下钻）。筛选定义 `hidden: true` 不在筛选条显示，只由点行联动改值。列表样式：`encoding.list` = `{ title, subtitle?, metrics?, level?, tones?, groups? }`（`BiListView.tsx`，列表够宽时一条一行，窄了改多行；等级颜色 + 分类 + 按 `tones` 自动列出的单个等级筛选 + 每列表头筛选 `ColumnFilter.tsx`），与 `selectFilter` 同用时 `DashboardView` 自动左右分栏（明细区的 KPI 合成一张卡、一行一个数，`BiCardView` 的 `asRow`），看板宽度不足 760px 或手机改为「列表 → 明细」两页；目前只能由模板配置，图表表单里可改回普通表格。看板卡片 `tab` = 页签名，两个以上时顶部显示切换。
 
 表格数据条：`encoding.barColumns`（单元格内画与数值成比例的横条，数字跟在条末端，负数用 danger 色）+ `barShared`（true = 各列同一比例，否则每列按本列最大绝对值，`utils/bi.ts` 的 `dataBarScale`）。
 

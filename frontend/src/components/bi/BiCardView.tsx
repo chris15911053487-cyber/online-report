@@ -9,7 +9,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { ChevronLeft, ChevronRight, Info, Maximize2, Minimize2, RotateCw, Search } from 'lucide-react'
 import { usePageFullscreen } from '../../hooks/usePageFullscreen'
-import { BI_CARD_HEIGHT, cellFormat, changeRatio, columnHeader, dataBarScale, fillPlaceholders, formatValue, isChartType, toNumber, withColumnSemantics, type BiCard, type BiColumnDef, type BiColumnSemantic, type BiFilterValues, type BiQueryMeta, type BiTrend } from '../../utils/bi'
+import { BI_CARD_HEIGHT, cellFormat, changeRatio, columnHeader, dataBarScale, fillPlaceholders, formatValue, isChartType, toNumber, withColumnSemantics, type BiCard, type BiColumnDef, type BiColumnSemantic, type BiFilterValues, type BiQueryMeta, type BiTrend, hhmm } from '../../utils/bi'
 import { filterRows, summableColumns, sumColumns } from '../../utils/biTable'
 import { buildChartModel, columnLabel, highlightPoint, sameRow, type BiRow } from '../../utils/biOption'
 import { canDrillFrom, levelView, nextDrillLabel, nextOpensInPanel, popDrillTo, pushDrill, rootStack, type DrillFrame } from '../../utils/biDrill'
@@ -36,6 +36,8 @@ interface Props {
   selection?: BiSelection
   /** 列表样式的高度（分栏时由看板给定）；不写 = 按卡片高度 */
   listHeight?: number | string
+  /** KPI 画成「关键数字」卡里的一行（无边框）；刷新与截至时间由上层统一显示 */
+  asRow?: { refreshSignal: number; onAsOf: (asOf: string) => void }
   /** 全屏按钮交给上层（手机横屏查看器）；不传 = 卡片自己原地全屏 */
   onRequestFullscreen?: () => void
   /** 嵌入横屏查看器：铺满父容器，全屏按钮变成「退出」 */
@@ -52,13 +54,7 @@ function deltaTone(n: number, trend?: BiTrend): string {
   return n > 0 ? 'text-primary' : 'text-warning'
 }
 
-const hhmm = (iso?: string) => {
-  if (!iso) return ''
-  const d = new Date(iso)
-  return Number.isNaN(d.getTime()) ? '' : `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
-}
-
-export default function BiCardView({ card, filters, queries, filterText, onPick, onOpenPanel, onOpenTab, selectedRow, selection, listHeight, onRequestFullscreen, embedded, onRootRows }: Props) {
+export default function BiCardView({ card, filters, queries, filterText, onPick, onOpenPanel, onOpenTab, selectedRow, selection, listHeight, asRow, onRequestFullscreen, embedded, onRootRows }: Props) {
   const [stack, setStack] = useState<DrillFrame[]>(() => rootStack(card))
   const view = levelView(card, stack, filters)
   // 参数变化（筛选、下钻）即取数
@@ -120,6 +116,18 @@ export default function BiCardView({ card, filters, queries, filterText, onPick,
     exitFullscreen()
     selection?.onSelect(String(v))
   }
+  // 上层点了统一刷新
+  const refreshSignal = asRow?.refreshSignal ?? 0
+  useEffect(() => {
+    if (refreshSignal > 0) refresh()
+    // 只响应刷新信号；refresh 每次渲染新建，不作依赖
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [refreshSignal])
+  const asOf = data?.asOf
+  const onAsOf = asRow?.onAsOf
+  useEffect(() => {
+    if (asOf) onAsOf?.(asOf)
+  }, [asOf, onAsOf])
   const cardId = card.id
   useEffect(() => {
     if (data && atRoot) onRootRows?.(cardId, rows)
@@ -153,6 +161,23 @@ export default function BiCardView({ card, filters, queries, filterText, onPick,
   const height = BI_CARD_HEIGHT[card.layout.h] ?? BI_CARD_HEIGHT[2]
   // 全屏时图表 / 表格铺满内容区（内容区是 flex-1，高度确定）
   const bodyHeight: number | string = fullscreen ? '100%' : height
+
+  // 在卡片内下钻后（面包屑、图表）一行放不下，回到普通卡片
+  if (asRow && atRoot && view.type === 'kpi') {
+    return (
+      <KpiRow
+        title={title}
+        caliber={meta?.caliberNote}
+        enc={encoding}
+        row={rows[0]}
+        loading={loading || refreshing}
+        stale={!!data?.stale}
+        error={error}
+        onRetry={refresh}
+        onClick={onPick ? (x, y, newTab) => pick(rows[0], x, y, newTab) : undefined}
+      />
+    )
+  }
 
   return (
     <section
@@ -289,13 +314,78 @@ export default function BiCardView({ card, filters, queries, filterText, onPick,
   )
 }
 
-function KpiBody({ title, enc, row, onClick, clickable }: { title: string; enc: BiCard['encoding']; row: BiRow; onClick: (x: number, y: number, newTab: boolean) => void; clickable: boolean }) {
+/** KPI 的补充信息：较对比期的涨跌 + 说明文字 */
+function KpiMeta({ enc, row }: { enc: BiCard['encoding']; row: BiRow }) {
   const value = enc.value ? row[enc.value] : undefined
   const prev = enc.compare ? row[enc.compare] : undefined
   const ratio = enc.compare ? changeRatio(value, prev) : null
   // 对比列的显示名（如「去年同期」「上月」，可用 {筛选名} 占位符随对比方式变化）
   const compareLabel = (enc.compare && enc.columns?.find((c) => c.column === enc.compare)?.label) || '对比期'
   const label = enc.label && row[enc.label] != null ? String(row[enc.label]) : ''
+  return (
+    <>
+      {ratio != null && (
+        <span className={`num ${deltaTone(ratio, enc.trend)}`}>
+          {ratio > 0 ? '▲' : ratio < 0 ? '▼' : ''} {Math.abs(ratio * 100).toFixed(1)}%
+        </span>
+      )}
+      {enc.compare && toNumber(prev) != null && (
+        <span className="text-subtle">
+          {ratio != null ? '较' : ''}
+          {compareLabel} <span className="num">{formatValue(prev, enc)}</span>
+        </span>
+      )}
+      {label && <span className="text-subtle line-clamp-2" title={label}>{label}</span>}
+    </>
+  )
+}
+
+/** 「关键数字」卡里的一行：名称 | 数值 | 说明；窄了说明换到下一行 */
+function KpiRow({ title, caliber, enc, row, loading, stale, error, onRetry, onClick }: { title: string; caliber?: string; enc: BiCard['encoding']; row?: BiRow; loading: boolean; stale: boolean; error?: string; onRetry: () => void; onClick?: (x: number, y: number, newTab: boolean) => void }) {
+  const value = row && enc.value ? row[enc.value] : undefined
+  const cls = 'w-full flex items-center gap-x-3 px-4 py-2.5 text-left'
+  const name = <span className="w-[6rem] shrink-0 text-[13px] text-fg-2" title={caliber && `口径：${caliber}`}>{title}</span>
+  if (error) {
+    return (
+      <div className={cls}>
+        {name}
+        <span className="text-[12px] text-danger">
+          {error}
+          <button type="button" onClick={onRetry} className="ml-2 underline">重试</button>
+        </span>
+      </div>
+    )
+  }
+  const body = (
+    <span className="flex-1 min-w-0 flex flex-wrap items-center gap-x-4 gap-y-0.5">
+      {name}
+      <span className="num w-[5.5rem] shrink-0 text-right text-[20px] font-semibold leading-tight text-fg">
+        {row ? formatValue(value, enc, { withUnit: false }) : loading ? <span className="inline-block h-5 w-12 rounded bg-surface-2 animate-pulse align-middle" /> : '—'}
+        {row && enc.unit && enc.format !== 'percent' && <span className="ml-1 text-[12px] font-normal text-subtle">{enc.unit}</span>}
+      </span>
+      <span className="flex-1 min-w-[9rem] flex flex-wrap items-center gap-x-2 text-[12px]">
+        {row && <KpiMeta enc={enc} row={row} />}
+        {stale && <span className="text-warning" title="缓存已过期，后台正在更新">更新中</span>}
+      </span>
+    </span>
+  )
+  const fade = loading && row ? ' opacity-60' : ''
+  if (!onClick || !row) return <div className={cls + fade}>{body}</div>
+  return (
+    <button
+      type="button"
+      className={`${cls}${fade} hover:bg-primary-soft/60 transition-colors`}
+      onClick={(e) => onClick(e.clientX, e.clientY, e.ctrlKey || e.metaKey)}
+      aria-label={`${title}：${formatValue(value, enc)}，点击查看操作`}
+    >
+      {body}
+      <ChevronRight className="w-4 h-4 shrink-0 text-subtle" aria-hidden />
+    </button>
+  )
+}
+
+function KpiBody({ title, enc, row, onClick, clickable }: { title: string; enc: BiCard['encoding']; row: BiRow; onClick: (x: number, y: number, newTab: boolean) => void; clickable: boolean }) {
+  const value = enc.value ? row[enc.value] : undefined
   const body = (
     <>
       <div className="num text-[26px] font-semibold text-fg leading-tight">
@@ -303,18 +393,7 @@ function KpiBody({ title, enc, row, onClick, clickable }: { title: string; enc: 
         {enc.unit && enc.format !== 'percent' && <span className="text-[13px] font-normal text-subtle ml-1">{enc.unit}</span>}
       </div>
       <div className="flex items-center flex-wrap gap-x-2 gap-y-0.5 mt-1 text-[11.5px]">
-        {ratio != null && (
-          <span className={`num ${deltaTone(ratio, enc.trend)}`}>
-            {ratio > 0 ? '▲' : ratio < 0 ? '▼' : ''} {Math.abs(ratio * 100).toFixed(1)}%
-          </span>
-        )}
-        {enc.compare && toNumber(prev) != null && (
-          <span className="text-subtle">
-            {ratio != null ? '较' : ''}
-            {compareLabel} <span className="num">{formatValue(prev, enc)}</span>
-          </span>
-        )}
-        {label && <span className="text-subtle line-clamp-2" title={label}>{label}</span>}
+        <KpiMeta enc={enc} row={row} />
       </div>
     </>
   )

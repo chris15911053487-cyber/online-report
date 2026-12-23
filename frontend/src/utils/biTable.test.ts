@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { filterRows, listFilters, sortRows, sumColumns, summableColumns, toggleSort, toTsv } from './biTable'
+import { applyColumnFilters, filterRows, isColumnFilterOn, listFilters, sortRows, sumColumns, summableColumns, toggleSort, toTsv } from './biTable'
 
 const rows = [
   { No: 'A-10', Name: '客户乙', Amt: '1200.5', Rate: 0.1, Code: '007' },
@@ -72,5 +72,29 @@ describe('listFilters', () => {
   })
   it('没配等级列或分类时没有筛选项', () => {
     expect(listFilters(data, { title: 'No', groups })).toEqual({ groups: [], levels: [] })
+  })
+})
+
+describe('applyColumnFilters', () => {
+  const data = [
+    { No: 'B501-01', Lv: '紧急', Days: 0, Rate: 0.05 },
+    { No: 'B501-02', Lv: '偏低', Days: '14.6', Rate: 0.2 },
+    { No: 'F511-01', Lv: '充足', Days: 90, Rate: 0.5 },
+    { No: 'F511-02', Lv: null, Days: null, Rate: null },
+  ]
+  const nos = (f: Parameters<typeof applyColumnFilters>[1], sem?: Parameters<typeof applyColumnFilters>[2]) => applyColumnFilters(data, f, sem).map((r) => r.No)
+  it('文字包含、勾选值、数字范围，多列同时满足', () => {
+    expect(nos({ No: { text: ' b501 ' } })).toEqual(['B501-01', 'B501-02'])
+    expect(nos({ Lv: { values: ['紧急', '充足'] } })).toEqual(['B501-01', 'F511-01'])
+    expect(nos({ No: { text: 'b501' }, Days: { min: '1' } })).toEqual(['B501-02'])
+  })
+  it('数字含边界，0 有效，空值不满足范围；按显示口径比较', () => {
+    expect(nos({ Days: { max: '0' } })).toEqual(['B501-01'])
+    expect(nos({ Days: { min: '15' } }, [{ column: 'Days', role: 'measure', format: 'integer' }])).toEqual(['B501-02', 'F511-01'])
+    expect(nos({ Rate: { min: '20' } }, [{ column: 'Rate', role: 'measure', format: 'percent' }])).toEqual(['B501-02', 'F511-01'])
+  })
+  it('空条件不筛', () => {
+    expect(isColumnFilterOn({ text: ' ', min: '', values: [] })).toBe(false)
+    expect(nos({ No: { text: '' }, Days: {} })).toHaveLength(4)
   })
 })

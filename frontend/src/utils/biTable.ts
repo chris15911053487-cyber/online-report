@@ -139,3 +139,41 @@ export function listFilters(rows: BiRow[], list: BiListDef): { groups: ListGroup
     .map((v) => ({ label: v, rows: pick([v]) }))
   return { groups, levels }
 }
+
+/** 列表表头的单列筛选值：文字包含 / 数字从～到（输入框原文）/ 勾选的值 */
+export interface ColumnFilterValue {
+  text?: string
+  min?: string
+  max?: string
+  values?: string[]
+}
+
+export const isColumnFilterOn = (f?: ColumnFilterValue): boolean =>
+  !!f && (!!f.text?.trim() || toNumber(f.min) != null || toNumber(f.max) != null || !!f.values?.length)
+
+/** 数值按显示口径换算（万元、百分数、取整），筛选填的数和看到的一致 */
+function shownNumber(v: unknown, sem?: BiColumnSemantic): number | null {
+  const n = toNumber(v)
+  if (n == null) return null
+  const scaled = sem?.scale ? n / sem.scale : n
+  return sem?.format === 'percent' ? scaled * 100 : sem?.format === 'integer' ? Math.round(scaled) : scaled
+}
+
+/** 各列条件全部满足；设了数字范围时空值不算满足 */
+export function applyColumnFilters(rows: BiRow[], filters: Record<string, ColumnFilterValue>, semantics: BiColumnSemantic[] = []): BiRow[] {
+  const active = Object.entries(filters).filter(([, f]) => isColumnFilterOn(f))
+  if (active.length === 0) return rows
+  return rows.filter((r) =>
+    active.every(([col, f]) => {
+      const s = r[col] == null ? '' : String(r[col])
+      if (f.values?.length && !f.values.includes(s)) return false
+      const q = f.text?.trim().toLowerCase()
+      if (q && !s.toLowerCase().includes(q)) return false
+      const min = toNumber(f.min)
+      const max = toNumber(f.max)
+      if (min == null && max == null) return true
+      const n = shownNumber(r[col], semantics.find((x) => x.column === col))
+      return n != null && (min == null || n >= min) && (max == null || n <= max)
+    }),
+  )
+}

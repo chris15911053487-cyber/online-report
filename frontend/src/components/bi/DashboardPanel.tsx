@@ -9,10 +9,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { DatePicker, SelectPicker } from '../../ui/pickers'
-import { ChevronLeft, Loader2 } from 'lucide-react'
+import { ChevronLeft, Loader2, RotateCw } from 'lucide-react'
 import { apiFetch } from '../../utils/api'
 import { openHistoryOverlay, type OverlayHandle } from '../../router'
-import { filterDisplayText, initialFilterValues, type BiCard, type BiDashboard, type BiFilter, type BiFilterValues, type BiOption, type BiValue } from '../../utils/bi'
+import { filterDisplayText, initialFilterValues, type BiCard, type BiDashboard, type BiFilter, type BiFilterValues, type BiOption, type BiValue, hhmm } from '../../utils/bi'
 import type { BiPick } from '../../utils/biContext'
 import type { BiRow } from '../../utils/biOption'
 import {
@@ -187,8 +187,8 @@ function useDrillPanel(linkKey: string | undefined, filters: BiFilterValues, ini
 /** 左右分栏的最小宽度：再窄（手机、对话展开后的窄栏）改为「列表 → 明细」两页 */
 const MASTER_MIN_W = 760
 
-/** 分栏时列表的宽度：够宽时占一半，让一条在一行里放完；放不下一行时少占些，多留给右边明细 */
-const masterWidth = (total: number) => Math.round(total >= 960 ? Math.min(640, total * 0.5) : Math.max(320, total * 0.42))
+/** 分栏时列表的宽度：够宽时占一半多，让一条在一行里放完；放不下一行时少占些，多留给右边明细 */
+const masterWidth = (total: number) => Math.round(total >= 960 ? Math.min(700, total * 0.55) : Math.max(320, total * 0.42))
 
 /** 窄屏「列表 → 明细」的开合；手机上占一条历史，返回键先回列表 */
 function useDetailPage(useHistory: boolean, initial: boolean) {
@@ -349,6 +349,10 @@ export function DashboardView({
   const detail = useDetailPage(!pcMode, !!initialPanel)
   const showDetail = wide || detail.open || !!panel
   const [info, setInfo] = useState<{ title: string; subtitle: string } | null>(null)
+  // 左选右看时，明细区的 KPI 合成一张卡、一行一个数（明细区窄，小框放不下说明文字）
+  const kpis = master ? details.filter((c) => c.type === 'kpi') : []
+  const [kpiRefresh, setKpiRefresh] = useState(0)
+  const [kpiAsOf, setKpiAsOf] = useState('')
   const masterValue = master ? filters[linkOf(master)!] : null
   const gridRef = useRef<HTMLDivElement>(null)
   const selectionOf = (card: BiCard) => {
@@ -456,8 +460,29 @@ export function DashboardView({
                   <h3 className="font-display text-[16px] font-semibold text-fg truncate" title={info?.title}>{info?.title || String(masterValue ?? '')}</h3>
                   {info?.subtitle && <p className="text-[12px] text-subtle truncate">{info.subtitle}</p>}
                 </div>
+                {kpis.length > 0 && !!masterValue && (
+                  <div className="ml-auto shrink-0 flex items-center gap-1.5 text-[10.5px] text-subtle">
+                    {kpiAsOf && <span>截至 {hhmm(kpiAsOf)}</span>}
+                    <button type="button" onClick={() => setKpiRefresh((n) => n + 1)} className="p-1 rounded hover:bg-surface-2" title="刷新关键数字（跳过缓存）" aria-label="刷新关键数字">
+                      <RotateCw className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                )}
               </div>
-              {masterValue ? grid(details) : <p className="text-[13px] text-subtle py-10 text-center">先在列表里选一个</p>}
+              {masterValue ? (
+                <>
+                  {kpis.length > 0 && (
+                    <section aria-label="关键数字" className="bg-surface rounded-2xl border border-line shadow-sm overflow-hidden divide-y divide-line">
+                      {kpis.map((card) => (
+                        <div key={card.id} data-card-id={card.id} className="min-w-0">
+                          <BiCardView {...cardProps(card)} asRow={{ refreshSignal: kpiRefresh, onAsOf: setKpiAsOf }} />
+                        </div>
+                      ))}
+                    </section>
+                  )}
+                  {grid(details.filter((c) => c.type !== 'kpi'))}
+                </>
+              ) : <p className="text-[13px] text-subtle py-10 text-center">先在列表里选一个</p>}
             </div>
           )}
         </div>

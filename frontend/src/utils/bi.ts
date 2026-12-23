@@ -505,3 +505,10 @@ export function toJsonText(v: unknown): string {
   if (typeof v === 'object' && !Array.isArray(v) && Object.keys(v as object).length === 0) return ''
   return JSON.stringify(v, null, 2)
 }
+
+/** 数据时间（ISO）→ 本地 HH:mm */
+export const hhmm = (iso?: string) => {
+  if (!iso) return ''
+  const d = new Date(iso)
+  return Number.isNaN(d.getTime()) ? '' : `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+}

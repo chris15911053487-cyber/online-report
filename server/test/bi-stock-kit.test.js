@@ -22,6 +22,8 @@ test('库存与齐套模板：查询、图表、看板都通过保存时的校�
   assert.ok(r.ok, r.error);
   assert.equal(r.value.cards.length, tpl.charts.length);
   assert.equal(charts.get('fg_overview').encoding.list.title, 'ItemName');
+  assert.deepEqual(charts.get('fg_overview').encoding.list.metrics.map((m) => m.column), ['OnHand', 'Available', 'StockDays']);
+  assert.deepEqual([...charts.values()].filter((c) => c.type === 'kpi').map((c) => c.encoding.value), ['OnHand', 'Available', 'MaxBuild', 'TotalSupply']);
   assert.deepEqual([...new Set(r.value.cards.map((c) => c.tab))], ['成品', '共用子件']);
   assert.deepEqual(r.value.filters.map((f) => [f.name, f.hidden]), [['itemCode', true]]);
   for (const q of queries.values()) for (const p of q.params) if (p.name === 'planQty') assert.equal(p.required, false);

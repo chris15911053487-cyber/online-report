@@ -161,7 +161,9 @@ SELECT T0.ItemCode, T0.ItemName, T0.Uom, T0.OnHand, T0.Committed, T0.Available, 
   CASE WHEN T0.StockDays IS NULL THEN N'近 12 个月没有消耗'
     ELSE N'约够 ' + CAST(CAST(T0.StockDays AS INT) AS NVARCHAR(20)) + N' 天，月均用 ' + CAST(CAST(T0.MonthlyUse AS DECIMAL(18, 1)) AS NVARCHAR(30)) + N' ' + ISNULL(T0.Uom, N'') END AS StockText,
   CASE WHEN T0.SharedBy > 1 THEN N'瓶颈：' + T0.Bottleneck + N'（' + CAST(T0.SharedBy AS NVARCHAR(20)) + N' 个成品共用）'
-    WHEN T0.MaxBuild IS NULL THEN T0.Bottleneck ELSE N'瓶颈：' + T0.Bottleneck END AS BottleneckText
+    WHEN T0.MaxBuild IS NULL THEN T0.Bottleneck ELSE N'瓶颈：' + T0.Bottleneck END AS BottleneckText,
+  CASE WHEN T0.Committed > 0 THEN N'其中已承诺 ' + CAST(CAST(T0.Committed AS DECIMAL(18, 1)) AS NVARCHAR(30)) + N' ' + ISNULL(T0.Uom, N'')
+    ELSE N'没有被订单或工单占用' END AS OnHandText
 FROM Supply T0`,
     params: [P_ITEM, P_WHS],
     columns: [
@@ -169,7 +171,7 @@ FROM Supply T0`,
       num('Committed', '已承诺'), num('Available', '可用'), num('MaxBuild', '齐套可加工'), num('TotalSupply', '合计可供'),
       num('MonthlyUse', '月均消耗'), num('StockDays', '库存够用天数', 'integer'), num('SupplyDays', '合计够用天数', 'integer'),
       attr('Bottleneck', '瓶颈料'), num('SharedBy', '瓶颈料被几个成品用', 'integer'), attr('SupplyText', '合计够用多久'),
-      attr('StockText', '库存够用多久'), attr('BottleneckText', '瓶颈说明'),
+      attr('StockText', '库存够用多久'), attr('BottleneckText', '瓶颈说明'), attr('OnHandText', '占用说明'),
     ],
     caliberNote: SUPPLY_NOTE,
     sampleQuestions: ['Y01-002 还有多少库存，还能加工多少？', 'AS168 的库存还能用多少天？', '生产 AS168 的瓶颈料是什么？'],
@@ -179,7 +181,7 @@ FROM Supply T0`,
     label: '成品总览',
     description: '所有成品各有多少可用库存、齐套还能加工多少、够用多少天、瓶颈料是哪个',
     sqlText: `${supplyCte(isFinished('T0'))}
-SELECT T0.ItemCode, T0.ItemName, T0.Uom, T0.Available, T0.MaxBuild, T0.TotalSupply, T0.MonthlyUse,
+SELECT T0.ItemCode, T0.ItemName, T0.Uom, T0.OnHand, T0.Available, T0.MaxBuild, T0.TotalSupply, T0.MonthlyUse,
   T0.StockDays, T0.SupplyDays, T0.Bottleneck, T0.SharedBy,
   CASE WHEN T0.SemiCount > 0 THEN N'有' ELSE N'' END AS HasSemi,
   CASE T0.LevelNo WHEN 1 THEN N'紧急' WHEN 2 THEN N'偏低' WHEN 3 THEN N'充足' ELSE N'不常用' END AS StockLevel, T0.OutMonths
@@ -188,7 +190,7 @@ WHERE T0.OnHand <> 0 OR T0.Committed <> 0 OR T0.UsedQty > 0
 ORDER BY T0.LevelNo, CASE WHEN T0.StockDays IS NULL THEN 1 ELSE 0 END, T0.StockDays, T0.ItemCode`,
     params: [P_WHS],
     columns: [
-      attr('ItemCode', '成品编码'), dim('ItemName', '成品名称'), attr('Uom', '单位'), num('Available', '可用'),
+      attr('ItemCode', '成品编码'), dim('ItemName', '成品名称'), attr('Uom', '单位'), num('OnHand', '现存'), num('Available', '可用'),
       num('MaxBuild', '齐套可加工'), num('TotalSupply', '合计可供'), num('MonthlyUse', '月均消耗'),
       num('StockDays', '库存够用天数', 'integer'), num('SupplyDays', '合计够用天数', 'integer'),
       dim('Bottleneck', '瓶颈料'), num('SharedBy', '瓶颈料被几个成品用', 'integer'), attr('HasSemi', '含半成品'),
@@ -386,19 +388,29 @@ ORDER BY S.ItemCode, S.DueDate`,
   },
 ].map((q) => ({ cacheSecs: 60, roles: [], enabled: true, ...q }));
 
-const KIT_COLS = ['ItemCode', 'ItemName', 'Uom', 'OnHand', 'Available', 'UnitQty', 'MaxBuild', 'HasBom'];
+// 够做数量紧跟名称：明细区窄，放后面要横向滚动才看得到
+const KIT_COLS = ['ItemCode', 'ItemName', 'MaxBuild', 'Available', 'OnHand', 'UnitQty', 'Uom', 'HasBom'];
 const KIT_TABLE = { queryKey: 'bom_kit_lines', type: 'table', encoding: { columns: KIT_COLS, barColumns: ['MaxBuild'] } };
 const nextLevel = (label) => ({ ...KIT_TABLE, label, bind: { itemCode: 'ItemCode' } });
+
+/** 当前库存、成品可用：点开看分仓，再点看批次 */
+const STOCK_DRILL = [
+  { queryKey: 'stock_by_warehouse', label: '分仓库存', type: 'table', encoding: { columns: ['WhsCode', 'WhsName', 'OnHand', 'Committed', 'Available'] } },
+  {
+    queryKey: 'stock_batches', label: '批次与有效期', type: 'table', bind: { whs: 'WhsCode' },
+    encoding: { columns: ['BatchNo', 'WhsName', 'Quantity', 'InDate', 'AgeDays', 'ExpDate', 'DaysLeft'] },
+  },
+];
 
 const charts = [
   {
     chartKey: 'fg_overview', label: '成品', type: 'table', queryKey: 'fg_overview',
     encoding: {
-      columns: ['ItemCode', 'ItemName', 'StockLevel', 'Uom', 'Available', 'MaxBuild', 'TotalSupply', 'MonthlyUse', 'StockDays', 'Bottleneck', 'SharedBy', 'HasSemi'],
+      columns: ['ItemCode', 'ItemName', 'StockLevel', 'Uom', 'OnHand', 'Available', 'MaxBuild', 'TotalSupply', 'MonthlyUse', 'StockDays', 'Bottleneck', 'SharedBy', 'HasSemi'],
       selectFilter: { filter: 'itemCode', column: 'ItemCode' },
       list: {
         title: 'ItemName', subtitle: 'ItemCode', level: 'StockLevel',
-        metrics: [{ column: 'Available', label: '可用', unitColumn: 'Uom' }, { column: 'StockDays', label: '够用', unit: '天' }],
+        metrics: [{ column: 'OnHand', label: '库存', unitColumn: 'Uom' }, { column: 'Available', label: '可用' }, { column: 'StockDays', label: '够用', unit: '天' }],
         tones: { 紧急: 'danger', 偏低: 'warning', 充足: 'success', 不常用: 'muted' },
         groups: [
           { label: '需关注', values: ['紧急', '偏低'] },
@@ -410,19 +422,18 @@ const charts = [
     size: { w: 12, h: 4 },
   },
   {
+    chartKey: 'stock_onhand', label: '当前库存', type: 'kpi', queryKey: 'item_supply',
+    encoding: { value: 'OnHand', label: 'OnHandText' }, size: { w: 3, h: 1 },
+    drill: STOCK_DRILL,
+  },
+  {
     chartKey: 'stock_available', label: '成品可用', type: 'kpi', queryKey: 'item_supply',
-    encoding: { value: 'Available', label: 'StockText' }, size: { w: 4, h: 1 },
-    drill: [
-      { queryKey: 'stock_by_warehouse', label: '分仓库存', type: 'table', encoding: { columns: ['WhsCode', 'WhsName', 'OnHand', 'Committed', 'Available'] } },
-      {
-        queryKey: 'stock_batches', label: '批次与有效期', type: 'table', bind: { whs: 'WhsCode' },
-        encoding: { columns: ['BatchNo', 'WhsName', 'Quantity', 'InDate', 'AgeDays', 'ExpDate', 'DaysLeft'] },
-      },
-    ],
+    encoding: { value: 'Available', label: 'StockText' }, size: { w: 3, h: 1 },
+    drill: STOCK_DRILL,
   },
   {
     chartKey: 'kit_max_build', label: '齐套还能加工', type: 'kpi', queryKey: 'item_supply',
-    encoding: { value: 'MaxBuild', label: 'BottleneckText' }, size: { w: 4, h: 1 },
+    encoding: { value: 'MaxBuild', label: 'BottleneckText' }, size: { w: 3, h: 1 },
     drill: [{
       queryKey: 'bom_open_supply', label: '子件在途明细', type: 'table',
       encoding: { columns: ['ItemCode', 'ItemName', 'SourceType', 'DocNum', 'Supplier', 'OpenQty', 'DueDate', 'OverdueDays'] },
@@ -430,7 +441,7 @@ const charts = [
   },
   {
     chartKey: 'kit_total_supply', label: '合计可供', type: 'kpi', queryKey: 'item_supply',
-    encoding: { value: 'TotalSupply', label: 'SupplyText' }, size: { w: 4, h: 1 },
+    encoding: { value: 'TotalSupply', label: 'SupplyText' }, size: { w: 3, h: 1 },
     drill: [{
       queryKey: 'stock_monthly_flow', label: '近 12 个月出入库', type: 'bar', open: 'panel',
       encoding: { dimension: 'FlowMonth', values: ['InQty', 'OutQty'] },
@@ -455,7 +466,7 @@ function buildDashboard() {
   return {
     dashboardKey: 'stock_kit',
     label: '物料库存与齐套',
-    description: '选一个成品，看可用多少、齐套还能加工多少、子件够不够',
+    description: '选一个成品，看库存和可用多少、齐套还能加工多少、子件够不够',
     filters: [
       // 不显示在筛选条：由左侧列表选中；没有默认值 = 打开时选当前分类的第一个
       { name: 'itemCode', label: '当前物料', type: 'string', hidden: true },
