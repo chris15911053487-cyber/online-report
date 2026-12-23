@@ -65,6 +65,10 @@ export interface BiEncoding {
   barColumns?: string[]
   /** 表格数据条：true = 各列同一比例（同单位的金额列互相比较），不写 = 每列按本列最大值 */
   barShared?: boolean
+  /** 表格：标题下方显示搜索框（只在已取回的行里找） */
+  searchable?: boolean
+  /** 表格：点一行 = 把该行 column 的值写进看板筛选 filter（选中联动其它卡片），代替点击浮层 / 下钻；看板没有这个筛选时不生效 */
+  selectFilter?: { filter: string; column: string }
   /** 合计：legend 写在图例上（每个系列一个合计）、header 显示在标题下方（饼图画在环中间）、row 表格底部合计行；不写 = 不显示。按全部行合计（不受 topN 截断） */
   sumMode?: BiSumMode
   /** 参与合计的数值列；不写 = 默认（图表：左轴非百分比的数值列；表格：可合计的度量列） */

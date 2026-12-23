@@ -444,6 +444,30 @@ function EncodingFields({ type, enc, columns, onChange }: { type: BiCardType; en
             />
           </Row>
         )}
+        <Row label="搜索框" hint="表格上方加搜索框，行数多时方便查找">
+          <Segmented
+            size="sm"
+            options={[
+              { value: 'off', label: '不显示' },
+              { value: 'on', label: '显示' },
+            ]}
+            value={enc.searchable ? 'on' : 'off'}
+            onChange={(v) => set({ searchable: v === 'on' || undefined })}
+          />
+        </Row>
+        <Row label="点行联动" hint="点一行，把这一列的值写进看板的同名筛选，其它卡片跟着变；设了之后点行不再下钻">
+          <div className="flex flex-col gap-1.5">
+            <ColumnSelect ariaLabel="点行联动取值列" columns={columns} prefer={['attr', 'dimension']} optional value={enc.selectFilter?.column} onChange={(v) => set({ selectFilter: v ? { column: v, filter: enc.selectFilter?.filter || v.charAt(0).toLowerCase() + v.slice(1) } : undefined })} />
+            {enc.selectFilter && (
+              <Input
+                aria-label="写入哪个看板筛选"
+                placeholder="看板筛选名，如 itemCode"
+                value={enc.selectFilter.filter}
+                onChange={(e) => set({ selectFilter: { column: enc.selectFilter!.column, filter: e.target.value.trim() } })}
+              />
+            )}
+          </div>
+        </Row>
         {sumRows}
       </div>
     )

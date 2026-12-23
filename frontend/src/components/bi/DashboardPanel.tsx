@@ -288,8 +288,26 @@ export function DashboardView({
     />
   ) : null
 
+  // 点行联动：选中的值写进同名筛选；手机上滚到下一张卡片（明细在表格下面，不滚看不出变化）
+  const gridRef = useRef<HTMLDivElement>(null)
+  const selectionOf = (card: BiCard) => {
+    const name = card.type === 'table' ? card.encoding.selectFilter?.filter : undefined
+    if (!name || !(dashboard.filters || []).some((f) => f.name === name)) return undefined
+    return {
+      value: String(filters[name] ?? ''),
+      onSelect: (v: string) => {
+        setFilter(name, v)
+        setLandscapeId(null)
+        if (pcMode) return
+        const next = dashboard.cards[dashboard.cards.indexOf(card) + 1]
+        if (next) requestAnimationFrame(() => gridRef.current?.querySelector(`[data-card-id="${next.id}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
+      },
+    }
+  }
+
   const cardProps = (card: BiCard) => ({
     card,
+    selection: selectionOf(card),
     filters,
     queries: dashboard.queries,
     filterText,
@@ -329,12 +347,13 @@ export function DashboardView({
       {dashboard.cards.length === 0 ? (
         <p className="text-[13px] text-subtle py-10 text-center">看板暂无可显示的卡片</p>
       ) : (
-        <div className="grid gap-3" style={{ gridTemplateColumns: 'repeat(12, minmax(0, 1fr))' }}>
+        <div ref={gridRef} className="grid gap-3" style={{ gridTemplateColumns: 'repeat(12, minmax(0, 1fr))' }}>
           {dashboard.cards.map((card) => (
             <div
               key={card.id}
+              data-card-id={card.id}
               style={{ gridColumn: `span ${span(card.layout.w, card.type)} / span ${span(card.layout.w, card.type)}`, alignSelf: card.type === 'kpi' ? 'start' : undefined }}
-              className="min-w-0 flex"
+              className="min-w-0 flex scroll-mt-20"
             >
               {/* 图表/表格撑满行高对齐；KPI 不拉伸，避免与同行图表等高留下大片空白 */}
               <div className={`flex-1 min-w-0 flex flex-col ${card.type === 'kpi' ? '' : '[&>section]:flex-1'}`}>
@@ -453,6 +472,12 @@ function FilterInput({
 
 function TextFilter({ id, className, value, onCommit, title, placeholder }: { id: string; className: string; value: BiValue; onCommit: (v: BiValue) => void; title?: string; placeholder?: string }) {
   const [draft, setDraft] = useState(value == null ? '' : String(value))
+  // 值从外面变了（点行联动、恢复筛选）：输入框跟着变
+  const [shown, setShown] = useState(value)
+  if (shown !== value) {
+    setShown(value)
+    setDraft(value == null ? '' : String(value))
+  }
   const commit = () => {
     const v = draft.trim() || null
     if (v !== value) onCommit(v)

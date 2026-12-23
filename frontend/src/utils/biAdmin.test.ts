@@ -350,6 +350,9 @@ describe('瀑布图 / 数据条', () => {
     expect(cleanEncoding('bar', enc).total).toBeUndefined()
     expect(cleanEncoding('table', { ...enc, barShared: true })).toEqual({ dimension: '项目', trend: 'up-bad', barColumns: ['金额'], barShared: true })
     expect(cleanEncoding('table', { barShared: true })).toEqual({})
+    const pickable = { searchable: true, selectFilter: { filter: 'itemCode', column: 'ItemCode' } }
+    expect(cleanEncoding('table', pickable)).toEqual(pickable)
+    expect(cleanEncoding('pie', pickable)).toEqual({})
   })
 
   it('chartProblems：数据条列须在输出列中', () => {

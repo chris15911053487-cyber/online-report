@@ -223,6 +223,17 @@ function normalizeEncoding(input, type, where) {
     if (!r.ok) return r;
   }
   if (e.barShared) out.barShared = true;
+  // 表格：搜索框；点一行把该行某列的值写进看板筛选（选中联动其它卡片）
+  if (e.searchable && type === 'table') out.searchable = true;
+  if (e.selectFilter != null && e.selectFilter !== '' && type === 'table') {
+    if (!isPlainObject(e.selectFilter)) return fail(`${where} encoding.selectFilter 须为 { filter, column }`);
+    const filter = str(e.selectFilter.filter, 64);
+    if (!NAME_RE.test(filter)) return fail(`${where} 点行联动的筛选名非法：「${filter}」`);
+    const c = column(e.selectFilter.column, where, 'selectFilter');
+    if (!c.ok) return c;
+    if (!c.value) return fail(`${where} 点行联动须选择取值列`);
+    out.selectFilter = { filter, column: c.value };
+  }
   // 合计：legend 图例上 / header 标题下方（饼图环中间）/ row 表格合计行；不显示合计时不留合计列
   if (e.sumMode != null && e.sumMode !== '' && e.sumMode !== 'none') out.sumMode = String(e.sumMode);
   if (!out.sumMode) delete out.sumColumns;
@@ -378,6 +389,7 @@ function encodingColumns(enc) {
   for (const v of enc.deltaColumns || []) cols.push(v);
   for (const v of enc.barColumns || []) cols.push(v);
   for (const v of enc.sumColumns || []) cols.push(v);
+  if (enc.selectFilter) cols.push(enc.selectFilter.column);
   for (const c of enc.columns || []) cols.push(c.column);
   return cols;
 }

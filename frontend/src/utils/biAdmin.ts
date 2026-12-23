@@ -487,7 +487,7 @@ export function cleanEncoding(type: BiCardType, enc: BiEncoding): BiEncoding {
     type === 'kpi'
       ? ['value', 'compare', 'label', 'format', 'unit', 'scale', 'trend']
       : type === 'table'
-        ? ['columns', 'dimension', 'deltaColumns', 'trend', 'barColumns', 'barShared', 'sumMode', 'sumColumns']
+        ? ['columns', 'dimension', 'deltaColumns', 'trend', 'barColumns', 'barShared', 'searchable', 'selectFilter', 'sumMode', 'sumColumns']
         : type === 'waterfall'
           ? ['dimension', 'value', 'horizontal', 'series', 'total', 'subtotals', 'fromZero', 'trend', 'format', 'unit', 'scale', 'labels', 'columns']
           : type === 'sankey'
@@ -606,6 +606,7 @@ function encodingColumns(enc: BiEncoding): string[] {
   for (const v of enc.rightAxis || []) cols.push(v)
   for (const v of enc.deltaColumns || []) cols.push(v)
   for (const v of enc.barColumns || []) cols.push(v)
+  if (enc.selectFilter?.column) cols.push(enc.selectFilter.column)
   for (const v of enc.sumColumns || []) cols.push(v)
   for (const c of enc.columns || []) cols.push(c.column)
   return cols

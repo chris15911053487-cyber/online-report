@@ -7,10 +7,10 @@
  * 手机上由看板接管全屏（onRequestFullscreen → LandscapeViewer 横屏、左右滑动切换），查看器里的卡片为嵌入模式（embedded）。
  */
 import { useEffect, useMemo, useState } from 'react'
-import { ChevronLeft, ChevronRight, Info, Maximize2, Minimize2, RotateCw } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Info, Maximize2, Minimize2, RotateCw, Search } from 'lucide-react'
 import { usePageFullscreen } from '../../hooks/usePageFullscreen'
 import { BI_CARD_HEIGHT, cellFormat, changeRatio, columnHeader, dataBarScale, fillPlaceholders, formatValue, isChartType, toNumber, withColumnSemantics, type BiCard, type BiColumnDef, type BiColumnSemantic, type BiFilterValues, type BiQueryMeta, type BiTrend } from '../../utils/bi'
-import { summableColumns, sumColumns } from '../../utils/biTable'
+import { filterRows, summableColumns, sumColumns } from '../../utils/biTable'
 import { buildChartModel, columnLabel, highlightPoint, sameRow, type BiRow } from '../../utils/biOption'
 import { canDrillFrom, levelView, nextDrillLabel, nextOpensInPanel, popDrillTo, pushDrill, rootStack, type DrillFrame } from '../../utils/biDrill'
 import type { BiPick } from '../../utils/biContext'
@@ -31,6 +31,8 @@ interface Props {
   onOpenTab?: (stack: DrillFrame[]) => void
   /** 明细面板正显示这张卡片哪一行的明细（高亮） */
   selectedRow?: BiRow | null
+  /** 点行联动（encoding.selectFilter）：当前选中的值与选中回调；看板没有对应筛选时不传 */
+  selection?: { value: string; onSelect: (value: string) => void }
   /** 全屏按钮交给上层（手机横屏查看器）；不传 = 卡片自己原地全屏 */
   onRequestFullscreen?: () => void
   /** 嵌入横屏查看器：铺满父容器，全屏按钮变成「退出」 */
@@ -53,7 +55,7 @@ const hhmm = (iso?: string) => {
   return Number.isNaN(d.getTime()) ? '' : `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
 }
 
-export default function BiCardView({ card, filters, queries, filterText, onPick, onOpenPanel, onOpenTab, selectedRow, onRequestFullscreen, embedded, onRootRows }: Props) {
+export default function BiCardView({ card, filters, queries, filterText, onPick, onOpenPanel, onOpenTab, selectedRow, selection, onRequestFullscreen, embedded, onRootRows }: Props) {
   const [stack, setStack] = useState<DrillFrame[]>(() => rootStack(card))
   const view = levelView(card, stack, filters)
   // 参数变化（筛选、下钻）即取数
@@ -106,6 +108,14 @@ export default function BiCardView({ card, filters, queries, filterText, onPick,
 
   const rows = useMemo(() => (data?.rows ?? []) as BiRow[], [data])
   const atRoot = stack.length === 1
+  // 点行联动只在卡片顶层生效
+  const selectColumn = atRoot && view.type === 'table' && selection ? card.encoding.selectFilter?.column : undefined
+  const selectRow = (row: BiRow) => {
+    const v = selectColumn ? row[selectColumn] : null
+    if (v == null || v === '') return
+    exitFullscreen()
+    selection?.onSelect(String(v))
+  }
   const cardId = card.id
   useEffect(() => {
     if (data && atRoot) onRootRows?.(cardId, rows)
@@ -256,7 +266,8 @@ export default function BiCardView({ card, filters, queries, filterText, onPick,
                     selectedRow={selectedRow}
                     semantics={semantics}
                     truncated={!!data.truncated}
-                    onRow={clickable ? (row, x, y, newTab) => pick(row, x, y, newTab) : undefined}
+                    isSelected={selectColumn ? (r) => String(r[selectColumn] ?? '') === selection?.value : undefined}
+                    onRow={selectColumn ? selectRow : clickable ? (row, x, y, newTab) => pick(row, x, y, newTab) : undefined}
                   />
                 )}
               </div>
@@ -316,13 +327,14 @@ function KpiBody({ title, enc, row, onClick, clickable }: { title: string; enc: 
 }
 
 function TableBody({
-  rows,
+  rows: allRows,
   columns,
   encoding,
   maxHeight,
   selectedRow,
   semantics,
   truncated,
+  isSelected,
   onRow,
 }: {
   rows: BiRow[]
@@ -332,9 +344,14 @@ function TableBody({
   selectedRow?: BiRow | null
   semantics?: BiColumnSemantic[]
   truncated: boolean
+  /** 点行联动时的选中行；不传 = 按 selectedRow（明细面板来源行） */
+  isSelected?: (row: BiRow) => boolean
   onRow?: (row: BiRow, x: number, y: number, newTab: boolean) => void
 }) {
+  const [search, setSearch] = useState('')
   const cols: BiColumnDef[] = encoding.columns?.length ? encoding.columns : columns.map((c) => ({ column: c }))
+  const rows = encoding.searchable ? filterRows(allRows, cols, search, {}) : allRows
+  const selected = (r: BiRow) => (isSelected ? isSelected(r) : !!selectedRow && sameRow(r, selectedRow))
   // 底部合计行：sumColumns 不写时取可合计的度量列（与明细面板一致）
   const sumCols =
     encoding.sumMode !== 'row'
@@ -347,8 +364,8 @@ function TableBody({
   const barCols = (encoding.barColumns || []).filter((c) => cols.some((x) => x.column === c))
   const barMax = dataBarScale(rows, barCols, encoding.barShared)
   const isNum = (v: unknown) => typeof v === 'number' || (typeof v === 'string' && v.trim() !== '' && Number.isFinite(Number(v)))
-  return (
-    <div className="overflow-auto border border-line rounded-lg" style={{ maxHeight }}>
+  const table = (
+    <div className="overflow-auto border border-line rounded-lg min-h-0" style={{ maxHeight }}>
       <table className="min-w-full text-[12px]">
         <thead className="bg-surface-2 sticky top-0 z-[1]">
           <tr>
@@ -363,8 +380,8 @@ function TableBody({
           {rows.map((r, i) => (
             <tr
               key={i}
-              className={`border-t border-line ${selectedRow && sameRow(r, selectedRow) ? 'bg-primary-soft' : ''} ${onRow ? 'cursor-pointer hover:bg-primary-soft/60' : ''}`}
-              aria-selected={selectedRow ? sameRow(r, selectedRow) : undefined}
+              className={`border-t border-line ${selected(r) ? 'bg-primary-soft' : ''} ${onRow ? 'cursor-pointer hover:bg-primary-soft/60' : ''}`}
+              aria-selected={isSelected || selectedRow ? selected(r) : undefined}
               onClick={onRow ? (e) => onRow(r, e.clientX, e.clientY, e.ctrlKey || e.metaKey) : undefined}
               onKeyDown={onRow ? (e) => {
                 if (e.key === 'Enter' || e.key === ' ') {
@@ -429,6 +446,26 @@ function TableBody({
           </tfoot>
         )}
       </table>
+    </div>
+  )
+  if (!encoding.searchable) return table
+  return (
+    <div className={`flex flex-col gap-2 ${maxHeight === '100%' ? 'h-full' : ''}`}>
+      <div className="flex items-center gap-2 shrink-0">
+        <label className="relative flex-1 max-w-[320px]">
+          <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-subtle" aria-hidden />
+          <input
+            type="search"
+            className="w-full h-8 pl-8 pr-2.5 rounded-lg border border-line bg-surface text-[12.5px] text-fg focus:outline-none focus:border-primary"
+            placeholder="搜索编码、名称…"
+            aria-label="搜索表格"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+        </label>
+        <span className="text-[11.5px] text-subtle num">{search.trim() ? `${rows.length} / ${allRows.length}` : `共 ${allRows.length}`} 行</span>
+      </div>
+      {rows.length === 0 ? <p className="text-[12px] text-subtle py-6 text-center">没有找到「{search.trim()}」</p> : table}
     </div>
   )
 }

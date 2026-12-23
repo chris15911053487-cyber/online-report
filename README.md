@@ -289,7 +289,7 @@ cd frontend && npm run lint:colors    # 检查是否有写死的颜色（主题�
 | 查询编辑器 SQL 下方 **AI 修改** | 一句话改口径（「扣掉退货」「改成不含税」「加一个销售员参数」）→ 改 SQL、同步参数 / 列 / 口径并试运行；去掉的输出列会提醒（图表可能引用）；可撤销 |
 | 查询编辑器「⑤ 输出列」**AI 补全语义** | 试运行拿到输出列与样例，补列的中文名 / 角色 / 格式、说明、口径、示例问法；**只填空着的**，已填写的不动；可撤销 |
 
-**看板模板「物料库存与齐套」**：定义在 `server/src/bi-templates/stock-kit.js`（10 条查询 + 6 张图表 + 看板 `stock_kit`，筛选 `itemCode` / `whs`；上半部分单个物料，下半部分成品总览（物料组 `FINISHED_GROUP` = 100）与共用子件），由 `server/scripts/install-bi-stock-kit.js` 安装：`npm run install-bi-stock-kit` 只试运行，加 `-- --install` 才写入，任何一条查询报错就不写；`--item=` 设默认物料，`--force` 更新同名定义（沿用现有查询角色、看板首页设置）。默认仅管理员可见并显示在管理员首页。口径见该文件头部注释。
+**看板模板「物料库存与齐套」**：定义在 `server/src/bi-templates/stock-kit.js`（10 条查询 + 6 张图表 + 看板 `stock_kit`，筛选 `itemCode` / `whs`；成品总览（物料组 `FINISHED_GROUP` = 100）点行联动 → 单个物料明细，最下为共用子件），由 `server/scripts/install-bi-stock-kit.js` 安装：`npm run install-bi-stock-kit` 只试运行，加 `-- --install` 才写入，任何一条查询报错就不写；`--item=` 设默认物料，`--force` 更新同名定义（沿用现有查询角色、看板首页设置）。默认仅管理员可见并显示在管理员首页。口径见该文件头部注释。
 
 **📌 对话结果收藏到看板**（仅管理员）：Agent 页结果卡片、AI 助手回答下方，凡本轮用 `run_sql` 临时查出的数，都显示「收藏到看板」。点击后**新标签页**打开「BI 看板管理」（对话页不动），弹窗展示原问题与 SQL →「AI 整理成查询」：保持口径，把写死的月份 / 日期 / 编码改成参数（如 GETDATE 推算的上月 → `@period`，`TOP 5` → `TOP (@top)` 默认 5），补名称、口径、列语义、示例问法（第一条用原问法），推荐 1~3 张图表 → 试运行与自我修正同 AI 起草 → 之后同样是确认查询 → 确认图表。SQL 经 `localStorage`（`bi_pending_pin`，10 分钟内有效，读到即清除）传给新标签页。接口 `POST /admin/bi/ai/draft-from-sql`（`{ sql, question }`）。
 
@@ -340,6 +340,8 @@ cd frontend && npm run lint:colors    # 检查是否有写死的颜色（主题�
 桑基图（`type: 'sankey'`）：查询每行一条流向，`dimension` 来源列 + `target` 去向列 + 一个 `value` 数值列（取绝对值）；`labels: 'hide'` 只标节点名；`flowAlign` 不写 = 居中展开（`sankeyCenterLayout`：每列居中后左右来回 32 轮拉向相连连线的落点、同列保持顺序不重叠，结果按占高度比例写进节点 `localY`；`nodeGap: 0` 并在最左列补一个画布外的占位节点，使 ECharts 的比例 = 1 / k），`'top'` = 顶部对齐（原排布）。`utils/biOption.ts` 的 `sankeyGraph`（节点按第一次出现的顺序；分列 = 最长路径，只有流出的起点挪到去向左边一列，写进节点 `depth`；DFS 查循环）→ `buildSankeyModel`（ECharts sankey，`nodeAlign: 'left'` + `layoutIterations: 0` 不重排；最左一列标签在左、按标签宽度留边；`labelLayout.hideOverlap`；有循环时 `ChartModel.problem` 有值，卡片显示说明不渲染）。点击：`BiChartClick.dataType` 区分节点 / 连线，连线 → 该行，节点 → 来源 = 去向 = 节点名、数值 = 节点流量的合成行（`rowAt` 第三个参数）。编辑器预览用 `sankeyProblems` 提示中间节点流入 ≠ 流出与循环。前后端同一校验（须有去向列、不能与来源同列、只一个数值列、去向列只用于桑基图）：`bi-charts.js` 的 `sankeyProblem`、`utils/biAdmin.ts` 同名函数；默认尺寸 12 × 3。
 
 图表合计：`encoding.sumMode` = `legend`（图例上每个系列名后带合计，单系列也显示图例）/ `header`（标题下方「合计 …」；饼图画在环中间）/ `row`（表格底部合计行），不写为不显示；各类型可选值见 `utils/bi.ts` 的 `sumModesFor`（bar/line：legend、header；pie：header；table：row；KPI / 瀑布图 / 桑基图不支持）。`sumColumns` 指定合计列（须是数值列，表格须在显示列中），不写 = 左轴非百分比数值列（`defaultSumColumns`；表格为可合计的度量列 `summableColumns`）；`series` 长表时按系列分组合计第一个数值列。按 topN 截断前的全部行合计（`chartTotals`）。前后端同一校验：`bi-charts.js` 的 `sumProblem`、`utils/biAdmin.ts` 同名函数。
+
+表格搜索与点行联动：`encoding.searchable`（卡片内搜索框）、`encoding.selectFilter` = `{ filter, column }`（点行把该列的值写进看板筛选，其它卡片联动；`DashboardView` 的 `selectionOf`，看板没有该筛选时不生效，生效时代替点击浮层 / 下钻）。
 
 表格数据条：`encoding.barColumns`（单元格内画与数值成比例的横条，数字跟在条末端，负数用 danger 色）+ `barShared`（true = 各列同一比例，否则每列按本列最大绝对值，`utils/bi.ts` 的 `dataBarScale`）。
 

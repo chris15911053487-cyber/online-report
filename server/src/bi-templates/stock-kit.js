@@ -377,6 +377,15 @@ const nextLevel = (label) => ({ ...KIT_TABLE, label, bind: { itemCode: 'ItemCode
 
 const charts = [
   {
+    chartKey: 'fg_overview', label: '成品总览', subtitle: '快断货的排最前；点一行，下面显示它的明细。可加工按只做这一个成品算，瓶颈料共用时不能相加',
+    type: 'table', queryKey: 'fg_overview',
+    encoding: {
+      columns: ['ItemCode', 'ItemName', 'Uom', 'Available', 'MaxBuild', 'TotalSupply', 'MonthlyUse', 'StockDays', 'Bottleneck', 'SharedBy', 'HasSemi'],
+      searchable: true, selectFilter: { filter: 'itemCode', column: 'ItemCode' },
+    },
+    size: { w: 12, h: 3 },
+  },
+  {
     chartKey: 'stock_available', label: '成品可用', type: 'kpi', queryKey: 'item_supply',
     encoding: { value: 'Available', label: 'ItemName' }, size: { w: 4, h: 1 },
     drill: [
@@ -404,19 +413,13 @@ const charts = [
     }],
   },
   {
-    chartKey: 'kit_lines', label: '子件库存与够做多少', subtitle: '条最短、排最前的是瓶颈料；有下级 BOM 的行可以点开', ...KIT_TABLE,
+    chartKey: 'kit_lines', label: '{itemCode} 子件库存与够做多少', subtitle: '条最短、排最前的是瓶颈料；有下级 BOM 的行可以点开', ...KIT_TABLE,
     drill: [nextLevel('下级 BOM'), nextLevel('再下一级 BOM')],
   },
   {
-    chartKey: 'fg_overview', label: '成品总览', subtitle: '快断货的排最前；可加工按只做这一个成品算，瓶颈料共用时不能相加；点一行看子件',
-    type: 'table', queryKey: 'fg_overview',
-    encoding: { columns: ['ItemCode', 'ItemName', 'Uom', 'Available', 'MaxBuild', 'TotalSupply', 'MonthlyUse', 'StockDays', 'Bottleneck', 'SharedBy', 'HasSemi'] },
-    drill: [nextLevel('子件库存'), nextLevel('下级 BOM')], size: { w: 12, h: 4 },
-  },
-  {
-    chartKey: 'fg_shared_parts', label: '共用子件', subtitle: '被 2 个以上成品使用，快用完的排最前；点一行看哪些成品在用',
+    chartKey: 'fg_shared_parts', label: '共用子件', subtitle: '全部成品的共用料，不随上面选中变化；快用完的排最前，点一行看哪些成品在用',
     type: 'table', queryKey: 'fg_shared_parts',
-    encoding: { columns: ['ItemCode', 'ItemName', 'Uom', 'FgCount', 'Available', 'OnOrder', 'MonthlyUse', 'StockDays'] },
+    encoding: { columns: ['ItemCode', 'ItemName', 'Uom', 'FgCount', 'Available', 'OnOrder', 'MonthlyUse', 'StockDays'], searchable: true },
     drill: [{
       queryKey: 'fg_using_part', label: '用到它的成品', type: 'table', bind: { partCode: 'ItemCode' },
       encoding: { columns: ['ItemCode', 'ItemName', 'Uom', 'UnitQty', 'Available', 'MonthlyUse'] },
@@ -429,9 +432,9 @@ function buildDashboard({ itemCode = 'Y01-002' } = {}) {
   return {
     dashboardKey: 'stock_kit',
     label: '物料库存与齐套',
-    description: '上半部分看一个物料：可用多少、齐套还能加工多少；下半部分看全部成品和共用子件',
+    description: '先看全部成品，点一行或搜索选中一个，下面看它可用多少、齐套还能加工多少、子件够不够',
     filters: [
-      { name: 'itemCode', label: '物料编码', type: 'string', default: itemCode },
+      { name: 'itemCode', label: '当前物料', type: 'string', default: itemCode },
       {
         name: 'whs', label: '仓库', type: 'select', multiple: true,
         optionsQuery: { queryKey: 'stock_warehouses', valueColumn: 'WhsCode', labelColumn: 'WhsName' },

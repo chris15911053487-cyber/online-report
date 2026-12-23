@@ -259,3 +259,13 @@ test('图表校验：合计方式随类型，合计列须是数值列 / 显示�
   assert.match(run({ columns: [{ column: '本期', scale: -1 }] }, 'table').error, /scale 须为正数/);
 });
 
+
+test('表格搜索框与点行联动：只对表格生效，取值列须在输出列中', () => {
+  const base = { ...chartInput, type: 'table', drill: [] };
+  const ok = validateChartInput({ ...base, encoding: { searchable: 1, selectFilter: { filter: 'who', column: 'Amount', x: 1 } } }, queries);
+  assert.ok(ok.ok, ok.error);
+  assert.deepEqual([ok.value.encoding.searchable, ok.value.encoding.selectFilter], [true, { filter: 'who', column: 'Amount' }]);
+  assert.equal(validateChartInput({ ...base, encoding: { selectFilter: { filter: 'who', column: 'Ghost' } } }, queries).ok, false);
+  assert.equal(validateChartInput({ ...base, encoding: { selectFilter: { filter: '1 x', column: 'Amount' } } }, queries).ok, false);
+  assert.equal(validateChartInput({ ...base, encoding: { selectFilter: { filter: 'who' } } }, queries).ok, false);
+});
