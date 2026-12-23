@@ -2,7 +2,7 @@
  * 安装「物料库存与齐套」看板（定义见 src/bi-templates/stock-kit.js）：
  *   npm run install-bi-stock-kit                        只试运行：只读查询，打印结果，不写库
  *   npm run install-bi-stock-kit -- --install           试运行全部通过后写入
- *   可选：--item=Y01-002 --qty=100                      试运行与看板默认的物料、计划数量（数量默认不填）
+ *   可选：--item=Y01-002                                试运行与看板默认的物料
  *   可选：--force                                       更新同名的查询 / 图表 / 看板（默认保留已有的）；
  *                                                       查询可见角色、看板首页设置与启用状态沿用现有的
  */
@@ -28,9 +28,6 @@ function must(r, what) {
 
 async function main() {
   const itemCode = opt('item', 'Y01-002');
-  const qtyText = opt('qty', '');
-  const planQty = qtyText === '' ? null : Number(qtyText);
-  if (planQty !== null && (!Number.isFinite(planQty) || planQty < 0)) throw new Error('--qty 须为不小于 0 的数字');
   const force = has('--force');
   const by = { code: 'template', name: '看板模板' };
 
@@ -49,15 +46,20 @@ async function main() {
   const newCharts = tpl.charts.filter((c) => force || !chartMap.has(c.chartKey)).map((c) => must(validateChartInput(c, queryMap), c.label));
   for (const c of newCharts) chartMap.set(c.chartKey, c);
   const keepSettings = oldDashboard ? { homeRoles: oldDashboard.homeRoles, homeSort: oldDashboard.homeSort, enabled: oldDashboard.enabled } : {};
-  const dashboard = must(validateDashboardInput({ ...tpl.buildDashboard({ itemCode, planQty }), ...keepSettings }, { charts: chartMap, queries: queryMap }), '看板');
+  const dashboard = must(validateDashboardInput({ ...tpl.buildDashboard({ itemCode }), ...keepSettings }, { charts: chartMap, queries: queryMap }), '看板');
 
-  console.log(`试运行：物料 ${itemCode}，计划数量 ${planQty ?? '不填'}（只读）`);
+  console.log(`试运行：物料 ${itemCode}（只读）`);
+  const sample = { itemCode, partCode: itemCode };
   let failed = 0;
   for (const { queryKey } of tpl.queries) {
     const q = queryMap.get(queryKey);
     try {
-      const r = await executeQuery(pool, q, resolveParams(q.params, { itemCode, planQty }));
-      console.log(`\n✓ ${q.label}（${queryKey}）：${r.rowCount} 行`);
+      const t0 = Date.now();
+      const r = await executeQuery(pool, q, resolveParams(q.params, sample));
+      console.log(`\n✓ ${q.label}（${queryKey}）：${r.rowCount}${r.truncated ? '+' : ''} 行，${((Date.now() - t0) / 1000).toFixed(1)} 秒`);
+      if (queryKey === 'fg_overview') console.log(`  其中含半成品（子件还有下级 BOM）的成品：${r.rows.filter((x) => x.HasSemi).length} 个，没有 BOM 的：${r.rows.filter((x) => x.MaxBuild == null).length} 个`);
+      // 「用到某子件的成品」拿查到的第一个共用子件试
+      if (queryKey === 'fg_shared_parts' && r.rows[0]) sample.partCode = r.rows[0].ItemCode;
       if (queryKey !== 'stock_warehouses' && r.rows.length) console.table(r.rows.slice(0, 30));
     } catch (err) {
       failed += 1;
