@@ -106,7 +106,7 @@ function sqlTypeFor(def, value) {
       return sql.DateTime2(0);
     case 'month':
       return sql.NVarChar(7);
-    // 多选：JSON 数组文本，SQL 里 IN (SELECT value FROM OPENJSON(@x))
+    // 多选：JSON 数组文本，SQL 里 CHARINDEX(N'"' + 列 + N'"', @x) > 0（兼容 2016 以下）
     case 'list':
       return sql.NVarChar(sql.MAX);
     default:

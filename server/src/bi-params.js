@@ -3,7 +3,7 @@
  *
  * 参数定义 { name, type, label, required, default?, options?, optionsQuery?, min?, max? }：
  * - type：string / number / date / bool / month（'YYYY-MM' 文本）/ list（多个值，绑定为 JSON 数组文本，
- *   SQL 里写 IN (SELECT value FROM OPENJSON(@x))）
+ *   SQL 里写 CHARINDEX(N'"' + 列 + N'"', @x) > 0，兼容 2016 以下）
  * - options：固定可选值 [{ value, label }]（string / number / list）；传入不在其中的值直接报错并列出可选值，
  *   不会悄悄落进 SQL 的 ELSE 分支算出错的数
  * - optionsQuery：可选值来自另一条命名查询 { queryKey, valueColumn, labelColumn? }（下拉用；执行时不逐值核对）

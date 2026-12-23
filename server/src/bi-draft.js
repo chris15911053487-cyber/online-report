@@ -164,7 +164,7 @@ const SQL_RULES = `## SQL 规则（必须遵守）
 - 需要按「当前登录用户」过滤时（我的订单、本人负责的客户等）直接写 @_loginUser（OUSR.USER_CODE）/ @_loginDisplayName，由系统按看的人自动代入；它们不是参数，不要写进 params
 - 期间参数类型 month（值为 'YYYY-MM' 文本），例如 CONVERT(char(7), T0.DocDate, 120) = @period；日期参数类型 date；年份 number
 - 只有几个固定取值的参数（如 cmp、periodType、单据状态）写 options：[{"value": "yoy", "label": "同比"}, ...]，传错值会直接报错，不会落进 ELSE 分支
-- 可多选的条件（多个仓库 / 客户 / 物料组）用 list 类型，SQL 写 (@whs IS NULL OR T0.WhsCode IN (SELECT value FROM OPENJSON(@whs)))，不传 = 全部
+- 可多选的条件（多个仓库 / 客户 / 物料组）用 list 类型，SQL 写 (@whs IS NULL OR CHARINDEX(N'"' + T0.WhsCode + N'"', @whs) > 0)（值是 JSON 数组文本，按带双引号的编码查找；不要用 OPENJSON / STRING_SPLIT / STRING_AGG，数据库版本可能低于 2016），不传 = 全部
 - 参数 type 为 string / number / date / bool / month / list；number 参数可写 min / max 限定范围（如 top：min 1，max 100）
 - 排除已取消单据（CANCELED = 'N'）；金额按本币（DocTotal / LineTotal 等），说明里写清口径
 - 输出列别名用英文字母开头、无空格（如 CardName、Amount、Qty），中文名写在 columns 的 label 里

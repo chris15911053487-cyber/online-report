@@ -166,7 +166,7 @@ export interface BiFilter {
 
 /**
  * 查询参数（与后端 bi-params.js 一致）：
- * month = 'YYYY-MM' 文本；list = 多个值（绑定为 JSON 数组文本，SQL 里 IN (SELECT value FROM OPENJSON(@x))）
+ * month = 'YYYY-MM' 文本；list = 多个值（绑定为 JSON 数组文本，SQL 里 CHARINDEX(N'"' + 列 + N'"', @x) > 0）
  */
 export type BiParamType = 'string' | 'number' | 'date' | 'bool' | 'month' | 'list'
 export interface BiParamDef {

@@ -136,7 +136,7 @@ function ParamConstraints({ p, selfKey, queries, onPatch }: { p: BiParamDef; sel
       )}
       {p.type === 'list' && (
         <p className="text-[11.5px] text-muted">
-          多选在 SQL 里这样写（不选 = 全部）：<Code>(@{p.name} IS NULL OR 列 IN (SELECT value FROM OPENJSON(@{p.name})))</Code>
+          多选在 SQL 里这样写（不选 = 全部）：<Code>(@{p.name} IS NULL OR CHARINDEX(N'"' + 列 + N'"', @{p.name}) &gt; 0)</Code>
         </p>
       )}
       {p.type === 'month' && (

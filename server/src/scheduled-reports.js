@@ -137,7 +137,7 @@ async function loadDisplayNames(pool, codes) {
     const rs = await pool.request()
       .input('codes', sql.NVarChar(sql.MAX), JSON.stringify(codes))
       .query(`SELECT [USER_CODE] AS code, [U_NAME] AS name FROM [OUSR]
-              WHERE [USER_CODE] IN (SELECT [value] FROM OPENJSON(@codes))`);
+              WHERE CHARINDEX(N'"' + [USER_CODE] + N'"', @codes) > 0`);
     for (const row of rs.recordset || []) if (row.name) map.set(String(row.code), String(row.name));
   } catch {}
   return map;
