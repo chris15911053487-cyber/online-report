@@ -341,7 +341,7 @@ cd frontend && npm run lint:colors    # 检查是否有写死的颜色（主题�
 
 图表合计：`encoding.sumMode` = `legend`（图例上每个系列名后带合计，单系列也显示图例）/ `header`（标题下方「合计 …」；饼图画在环中间）/ `row`（表格底部合计行），不写为不显示；各类型可选值见 `utils/bi.ts` 的 `sumModesFor`（bar/line：legend、header；pie：header；table：row；KPI / 瀑布图 / 桑基图不支持）。`sumColumns` 指定合计列（须是数值列，表格须在显示列中），不写 = 左轴非百分比数值列（`defaultSumColumns`；表格为可合计的度量列 `summableColumns`）；`series` 长表时按系列分组合计第一个数值列。按 topN 截断前的全部行合计（`chartTotals`）。前后端同一校验：`bi-charts.js` 的 `sumProblem`、`utils/biAdmin.ts` 同名函数。
 
-表格搜索与点行联动：`encoding.searchable`（卡片内搜索框）、`encoding.selectFilter` = `{ filter, column }`（点行把该列的值写进看板筛选，其它卡片联动；`DashboardView` 的 `selectionOf`，看板没有该筛选时不生效，生效时代替点击浮层 / 下钻）。筛选定义 `hidden: true` 不在筛选条显示，只由点行联动改值。列表样式：`encoding.list` = `{ title, subtitle?, metrics?, level?, tones?, groups? }`（`BiListView.tsx`，一行一条 + 等级颜色 + 分类），与 `selectFilter` 同用时 `DashboardView` 自动左右分栏，看板宽度不足 760px 或手机改为「列表 → 明细」两页；目前只能由模板配置，图表表单里可改回普通表格。看板卡片 `tab` = 页签名，两个以上时顶部显示切换。
+表格搜索与点行联动：`encoding.searchable`（卡片内搜索框）、`encoding.selectFilter` = `{ filter, column }`（点行把该列的值写进看板筛选，其它卡片联动；`DashboardView` 的 `selectionOf`，看板没有该筛选时不生效，生效时代替点击浮层 / 下钻）。筛选定义 `hidden: true` 不在筛选条显示，只由点行联动改值。列表样式：`encoding.list` = `{ title, subtitle?, metrics?, level?, tones?, groups? }`（`BiListView.tsx`，列表够宽时一条一行，窄了改多行；等级颜色 + 分类 + 按 `tones` 自动列出的单个等级筛选），与 `selectFilter` 同用时 `DashboardView` 自动左右分栏，看板宽度不足 760px 或手机改为「列表 → 明细」两页；目前只能由模板配置，图表表单里可改回普通表格。看板卡片 `tab` = 页签名，两个以上时顶部显示切换。
 
 表格数据条：`encoding.barColumns`（单元格内画与数值成比例的横条，数字跟在条末端，负数用 danger 色）+ `barShared`（true = 各列同一比例，否则每列按本列最大绝对值，`utils/bi.ts` 的 `dataBarScale`）。
 

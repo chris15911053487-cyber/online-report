@@ -2,7 +2,7 @@
  * 明细表（下钻明细面板）的纯逻辑：搜索、按列筛选、多列排序、合计、复制为 TSV。
  * 只处理已取回的结果行（≤ BI_MAX_ROWS），不再查库。
  */
-import { formatValue, toNumber, type BiColumnDef, type BiColumnSemantic } from './bi'
+import { formatValue, toNumber, type BiColumnDef, type BiColumnSemantic, type BiListDef } from './bi'
 import type { BiRow } from './biOption'
 
 export interface SortKey {
@@ -119,4 +119,23 @@ export function toTsv(cols: BiColumnDef[], rows: BiRow[], label: (c: BiColumnDef
     return clean(cellText(v, c))
   }
   return [cols.map((c) => clean(label(c))).join('\t'), ...rows.map((r) => cols.map((c) => cell(r[c.column], c)).join('\t'))].join('\n')
+}
+
+export interface ListGroup {
+  label: string
+  rows: BiRow[]
+}
+
+/**
+ * 列表样式的筛选项：groups = 分类（配置的分类 + 全部）；levels = 单个等级（按 tones 的顺序，已有同名分类的不重复列）。
+ */
+export function listFilters(rows: BiRow[], list: BiListDef): { groups: ListGroup[]; levels: ListGroup[] } {
+  const col = list.level
+  if (!col || !list.groups?.length) return { groups: [], levels: [] }
+  const pick = (values: string[]) => rows.filter((r) => values.includes(r[col] == null ? '' : String(r[col])))
+  const groups = [...list.groups.map((g) => ({ label: g.label, rows: pick(g.values) })), { label: '全部', rows }]
+  const levels = Object.keys(list.tones ?? {})
+    .filter((v) => !groups.some((g) => g.label === v))
+    .map((v) => ({ label: v, rows: pick([v]) }))
+  return { groups, levels }
 }

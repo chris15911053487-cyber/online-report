@@ -1,13 +1,15 @@
 /**
  * 表格的「列表」样式（encoding.list）：每行一条 = 标题 + 副标题 + 几个关键数 + 等级标记，用作看板左侧的选择列表。
- * 上方分类页签按等级列分组（默认停在第一个有数据的分类）+ 搜索框；搜索时在全部行里找，不受分类限制。
+ * 上方分类页签按等级列分组（默认停在第一个有数据的分类）+ 单个等级筛选（再点一次取消）+ 搜索框；搜索时在全部行里找，不受筛选限制。
+ * 够宽时一条一行（带表头），窄了改成多行。
  * 还没选中任何一条时自动选当前分类的第一条（auto = true，手机上不因此跳进明细）。
  */
 import { useEffect, useState } from 'react'
 import { Search } from 'lucide-react'
 import { formatValue, type BiColumnSemantic, type BiListDef, type BiListTone } from '../../utils/bi'
-import { filterRows } from '../../utils/biTable'
+import { filterRows, listFilters, type ListGroup } from '../../utils/biTable'
 import type { BiRow } from '../../utils/biOption'
+import { useWidth } from '../../hooks/useWidth'
 
 export interface BiSelection {
   value: string
@@ -23,7 +25,10 @@ const TAG: Record<BiListTone, string> = {
   success: 'bg-success-soft text-success',
   muted: 'bg-surface-2 text-muted',
 }
-const ALL = '全部'
+/** 列表达到这个宽度时一条一行 */
+const ONE_LINE_MIN_W = 420
+/** 一列按内容估的宽度（px，约 12px 字号：中文 12、其余 6.8），把余下的宽度都留给标题 */
+const fitWidth = (texts: string[]) => `${Math.min(110, Math.ceil(Math.max(24, ...texts.map((t) => [...t].reduce((n, c) => n + (c.charCodeAt(0) > 255 ? 12 : 6.8), 0)))) + 2)}px`
 const text = (v: unknown) => (v == null ? '' : String(v))
 
 export default function BiListView({
@@ -44,10 +49,8 @@ export default function BiListView({
   const [search, setSearch] = useState('')
   const [picked, setPicked] = useState<string | null>(null)
   const levelOf = (r: BiRow) => (list.level ? text(r[list.level]) : '')
-  const groups = list.level && list.groups?.length
-    ? [...list.groups.map((g) => ({ label: g.label, rows: rows.filter((r) => g.values.includes(levelOf(r))) })), { label: ALL, rows }]
-    : []
-  const group = groups.find((g) => g.label === picked) ?? groups.find((g) => g.rows.length > 0)
+  const { groups, levels } = listFilters(rows, list)
+  const group = [...groups, ...levels].find((g) => g.label === picked) ?? groups.find((g) => g.rows.length > 0)
   const shown = search.trim() ? filterRows(rows, Object.keys(rows[0] || {}).map((column) => ({ column })), search, {}) : (group?.rows ?? rows)
 
   const keyOf = (r?: BiRow) => (r && valueColumn ? text(r[valueColumn]) : '')
@@ -66,28 +69,55 @@ export default function BiListView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [title, subtitle])
 
+  const { ref, width } = useWidth()
+  const oneLine = width >= ONE_LINE_MIN_W
+  const metrics = (list.metrics ?? []).map((m) => {
+    const sem = semantics.find((x) => x.column === m.column)
+    return {
+      column: m.column,
+      label: m.label || sem?.label || m.column,
+      value: (r: BiRow) => formatValue(r[m.column], { format: sem?.format, scale: sem?.scale }),
+      unit: (r: BiRow) => (r[m.column] == null ? '' : m.unit || (m.unitColumn ? text(r[m.unitColumn]) : '')),
+    }
+  })
+  const labelOf = (c?: string) => semantics.find((x) => x.column === c)?.label || c
+  // 按全部行估宽，切换筛选时列不跳动
+  const columns = [
+    ...(list.level ? [fitWidth(['状态', ...rows.map((r) => `${levelOf(r)} `)])] : []),
+    'minmax(0,1fr)',
+    ...(list.subtitle ? [fitWidth(rows.map((r) => text(r[list.subtitle!])))] : []),
+    ...metrics.map((m) => fitWidth([m.label, ...rows.map((r) => `${m.value(r)} ${m.unit(r)}`)])),
+  ].join(' ')
+
+  const chip = (g: ListGroup, isLevel: boolean) => {
+    const on = !search.trim() && g.label === group?.label
+    return (
+      <button
+        key={g.label}
+        type="button"
+        aria-pressed={on}
+        onClick={() => {
+          setPicked(isLevel && on ? null : g.label)
+          setSearch('')
+        }}
+        className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[12px] whitespace-nowrap transition-colors ${on ? 'bg-primary text-primary-fg font-medium' : 'bg-surface-2 text-muted hover:text-fg'}`}
+      >
+        {isLevel && <span className={`w-2 h-2 rounded-full ${DOT[list.tones?.[g.label] ?? 'muted']}`} aria-hidden />}
+        {g.label} <span className="num">{g.rows.length}</span>
+      </button>
+    )
+  }
+
   return (
-    <div className="flex flex-col gap-2 min-h-0" style={{ maxHeight: height }}>
+    <div ref={ref} className="flex flex-col gap-2 min-h-0" style={{ maxHeight: height }}>
       {groups.length > 0 && (
-        <div role="tablist" aria-label="分类" className="flex flex-wrap gap-1.5 shrink-0">
-          {groups.map((g) => {
-            const on = !search.trim() && g.label === group?.label
-            return (
-              <button
-                key={g.label}
-                type="button"
-                role="tab"
-                aria-selected={on}
-                onClick={() => {
-                  setPicked(g.label)
-                  setSearch('')
-                }}
-                className={`px-2.5 py-1 rounded-full text-[12px] whitespace-nowrap transition-colors ${on ? 'bg-primary text-primary-fg font-medium' : 'bg-surface-2 text-muted hover:text-fg'}`}
-              >
-                {g.label} <span className="num">{g.rows.length}</span>
-              </button>
-            )
-          })}
+        <div role="group" aria-label="分类" className="flex flex-wrap gap-1.5 shrink-0">
+          {groups.map((g) => chip(g, false))}
+        </div>
+      )}
+      {levels.length > 0 && (
+        <div role="group" aria-label={labelOf(list.level)} className="flex flex-wrap gap-1.5 shrink-0">
+          {levels.map((g) => chip(g, true))}
         </div>
       )}
       <label className="relative shrink-0">
@@ -102,12 +132,22 @@ export default function BiListView({
         />
       </label>
       <ul className="min-h-0 overflow-y-auto border border-line rounded-lg divide-y divide-line" aria-label="列表">
+        {oneLine && shown.length > 0 && (
+          <li aria-hidden className="sticky top-0 z-[1] grid gap-x-2 pl-[15px] pr-3 py-1.5 bg-surface-2 text-[11.5px] text-muted" style={{ gridTemplateColumns: columns }}>
+            {list.level && <span>状态</span>}
+            <span>{labelOf(list.title)}</span>
+            {list.subtitle && <span className="truncate">{labelOf(list.subtitle)}</span>}
+            {metrics.map((m) => <span key={m.column} className="text-right truncate">{m.label}</span>)}
+          </li>
+        )}
         {shown.length === 0 && <li className="text-[12px] text-subtle py-8 text-center">{search.trim() ? `没有找到「${search.trim()}」` : '这一类暂时没有'}</li>}
         {shown.map((r, i) => {
           const key = keyOf(r)
           const on = !!key && key === selection?.value
           const level = levelOf(r)
           const tone = list.tones?.[level] ?? 'muted'
+          const name = text(r[list.title]) || key
+          const tag = level && <span className={`shrink-0 justify-self-start px-1.5 py-0.5 rounded text-[10.5px] whitespace-nowrap ${TAG[tone]}`}>{level}</span>
           return (
             <li key={key || i}>
               <button
@@ -115,30 +155,38 @@ export default function BiListView({
                 aria-current={on || undefined}
                 disabled={!selection}
                 onClick={() => key && selection?.onSelect(key)}
-                className={`w-full text-left px-3 py-2.5 border-l-[3px] transition-colors ${on ? 'bg-primary-soft border-primary' : 'border-transparent hover:bg-surface-2'}`}
+                style={oneLine ? { gridTemplateColumns: columns } : undefined}
+                className={`w-full text-left px-3 border-l-[3px] transition-colors ${oneLine ? 'grid items-center gap-x-2 py-2' : 'py-2.5'} ${on ? 'bg-primary-soft border-primary' : 'border-transparent hover:bg-surface-2'}`}
               >
-                <span className="flex items-center gap-2">
-                  {level && <span className={`w-2 h-2 rounded-full shrink-0 ${DOT[tone]}`} aria-hidden />}
-                  <span className="flex-1 min-w-0 truncate text-[13px] font-medium text-fg" title={text(r[list.title])}>
-                    {text(r[list.title]) || key}
-                  </span>
-                  {level && <span className={`shrink-0 px-1.5 py-0.5 rounded text-[10.5px] ${TAG[tone]}`}>{level}</span>}
-                </span>
-                {list.subtitle && <span className="block mt-0.5 text-[11.5px] text-subtle truncate">{text(r[list.subtitle])}</span>}
-                {!!list.metrics?.length && (
-                  <span className="flex flex-wrap gap-x-3 mt-1 text-[12px] text-muted">
-                    {list.metrics.map((m) => {
-                      const s = semantics.find((x) => x.column === m.column)
-                      const unit = m.unit || (m.unitColumn ? text(r[m.unitColumn]) : '')
-                      const v = formatValue(r[m.column], { format: s?.format, scale: s?.scale })
-                      return (
-                        <span key={m.column}>
-                          {m.label || s?.label || m.column} <b className="num font-semibold text-fg-2">{v}</b>
-                          {unit && r[m.column] != null && ` ${unit}`}
-                        </span>
-                      )
-                    })}
-                  </span>
+                {oneLine ? (
+                  <>
+                    {list.level && (tag || <span />)}
+                    <span className="line-clamp-2 break-words text-[13px] leading-snug font-medium text-fg" title={name}>{name}</span>
+                    {list.subtitle && <span className="truncate text-[11.5px] text-subtle" title={text(r[list.subtitle])}>{text(r[list.subtitle])}</span>}
+                    {metrics.map((m) => (
+                      <span key={m.column} className="text-right text-[12px] text-muted whitespace-nowrap truncate" title={`${m.label} ${m.value(r)} ${m.unit(r)}`.trim()}>
+                        <b className="num font-semibold text-fg-2">{m.value(r)}</b> {m.unit(r)}
+                      </span>
+                    ))}
+                  </>
+                ) : (
+                  <>
+                    <span className="flex items-center gap-2">
+                      {level && <span className={`w-2 h-2 rounded-full shrink-0 ${DOT[tone]}`} aria-hidden />}
+                      <span className="flex-1 min-w-0 line-clamp-2 break-words text-[13px] leading-snug font-medium text-fg" title={name}>{name}</span>
+                      {tag}
+                    </span>
+                    {list.subtitle && <span className="block mt-0.5 text-[11.5px] text-subtle truncate">{text(r[list.subtitle])}</span>}
+                    {metrics.length > 0 && (
+                      <span className="flex flex-wrap gap-x-3 mt-1 text-[12px] text-muted">
+                        {metrics.map((m) => (
+                          <span key={m.column}>
+                            {m.label} <b className="num font-semibold text-fg-2">{m.value(r)}</b> {m.unit(r)}
+                          </span>
+                        ))}
+                      </span>
+                    )}
+                  </>
                 )}
               </button>
             </li>

@@ -6,7 +6,7 @@
  * 下钻到配成「明细面板」的一级时打开 DrillPanel（PC 右侧抽屉，可并排；手机全屏面板），
  * 位置写进地址 ?drill=（刷新恢复、返回键先关面板），也可在新标签页打开（/bi/drill）。
  */
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { DatePicker, SelectPicker } from '../../ui/pickers'
 import { ChevronLeft, Loader2 } from 'lucide-react'
@@ -28,6 +28,7 @@ import {
 } from '../../utils/biDrill'
 import { enterLandscape } from '../../utils/landscape'
 import { useFilterOptions } from '../../utils/biOptions'
+import { useWidth } from '../../hooks/useWidth'
 import BiCardView from './BiCardView'
 import LandscapeViewer from './LandscapeViewer'
 import DrillPanel, { DRAWER_MIN_W } from './DrillPanel'
@@ -186,20 +187,8 @@ function useDrillPanel(linkKey: string | undefined, filters: BiFilterValues, ini
 /** 左右分栏的最小宽度：再窄（手机、对话展开后的窄栏）改为「列表 → 明细」两页 */
 const MASTER_MIN_W = 760
 
-/** 元素当前宽度（随窗口 / 分栏变化） */
-function useWidth() {
-  const ref = useRef<HTMLDivElement>(null)
-  const [width, setWidth] = useState(0)
-  useLayoutEffect(() => {
-    const el = ref.current
-    if (!el) return
-    setWidth(el.clientWidth)
-    const ob = new ResizeObserver(() => setWidth(el.clientWidth))
-    ob.observe(el)
-    return () => ob.disconnect()
-  }, [])
-  return { ref, width }
-}
+/** 分栏时列表的宽度：够宽时占一半，让一条在一行里放完；放不下一行时少占些，多留给右边明细 */
+const masterWidth = (total: number) => Math.round(total >= 960 ? Math.min(640, total * 0.5) : Math.max(320, total * 0.42))
 
 /** 窄屏「列表 → 明细」的开合；手机上占一条历史，返回键先回列表 */
 function useDetailPage(useHistory: boolean, initial: boolean) {
@@ -451,7 +440,7 @@ export function DashboardView({
       ) : master ? (
         <div className="flex items-start gap-3">
           {/* 窄屏进明细时只隐藏列表，不卸载：返回后分类、搜索、滚动位置都还在 */}
-          <div data-card-id={master.id} className={wide ? 'w-[300px] xl:w-[340px] shrink-0 sticky top-0' : showDetail ? 'hidden' : 'flex-1 min-w-0'}>
+          <div data-card-id={master.id} style={wide ? { width: masterWidth(rootWidth) } : undefined} className={wide ? 'shrink-0 sticky top-0' : showDetail ? 'hidden' : 'flex-1 min-w-0'}>
             <BiCardView {...cardProps(master)} listHeight={wide ? 'min(72vh, 760px)' : '68vh'} />
           </div>
           {showDetail && (
