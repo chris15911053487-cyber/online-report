@@ -4,6 +4,7 @@
  * - 参数：按查询定义的类型转换并 .input() 绑定，未声明的入参忽略，缺必填报错；
  * - 会话变量：SQL 里的 @_loginUser / @_loginDisplayName / @_user_<OUSR字段> 按调用方传入的当前用户绑定
  *   （客户端不可改；用户属性执行时从 OUSR 现查），用到时缓存 key 额外含用户；
+ * - 取数后计算：SQL 注释 `-- @compute 名称` 声明的，读全明细后由 bi-compute.js 换算成最终结果；
  * - 限行：流式读取，最多 BI_MAX_ROWS 行（默认 2000），超过只标记 truncated；
  * - 缓存 key = 查询 + 规范化参数 + 排序后的角色集合：不同角色组合绝不共享结果
  *   （同一条查询将来可能按角色返回不同列/行，例如成本字段，宁可多查也不串数据）；
@@ -16,6 +17,7 @@ const { sql } = require('./db');
 const { runSqlLimited } = require('./agent-sql');
 const { onQueryChanged, SESSION_PARAMS, sessionParamsUsed, userAttrColumn, USER_ATTR_DENY_RE } = require('./bi-queries');
 const { BiParamError, coerceParam, resolveParams, MAX_STRING_PARAM } = require('./bi-params');
+const { computeOf, applyCompute, COMPUTE_INPUT_ROWS } = require('./bi-compute');
 
 function envInt(name, fallback, min = 0) {
   const n = Number(process.env[name]);
@@ -117,6 +119,7 @@ function sqlTypeFor(def, value) {
 /** 真正执行：绑定参数 + 会话变量 + 流式限行 */
 async function executeQuery(pool, query, params, opts = {}) {
   const maxRows = opts.maxRows > 0 ? opts.maxRows : envInt('BI_MAX_ROWS', 2000, 1);
+  const compute = computeOf(query.sqlText);
   const request = pool.request();
   request.timeout = envInt('BI_QUERY_TIMEOUT_MS', 30000, 1000);
   for (const def of query.params || []) {
@@ -129,7 +132,9 @@ async function executeQuery(pool, query, params, opts = {}) {
   }
   await bindSession(pool, request, query, opts.session);
   // hardCap = maxRows + 1：只需知道「是否超出」，不为统计总数扫完大结果集
-  const r = await runSqlLimited(request, query.sqlText, { limit: maxRows, hardCap: maxRows + 1 });
+  const limit = compute ? COMPUTE_INPUT_ROWS : maxRows;
+  const raw = await runSqlLimited(request, query.sqlText, { limit, hardCap: limit + 1 });
+  const r = compute ? applyCompute(compute, raw, params, maxRows) : raw;
   return {
     columns: r.columns,
     columnTypes: r.columnTypes || {},

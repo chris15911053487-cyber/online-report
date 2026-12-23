@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const { validateQueryInput } = require('../src/bi-queries');
 const { validateChartInput } = require('../src/bi-charts');
 const { validateDashboardInput } = require('../src/bi-dashboards');
+const { computeOf } = require('../src/bi-compute');
 const tpl = require('../src/bi-templates/stock-kit');
 
 test('库存与齐套模板：查询、图表、看板都通过保存时的校验', () => {
@@ -23,7 +24,7 @@ test('库存与齐套模板：查询、图表、看板都通过保存时的校�
   assert.equal(r.value.cards.length, tpl.charts.length);
   assert.equal(charts.get('fg_overview').encoding.list.title, 'ItemName');
   assert.deepEqual(charts.get('fg_overview').encoding.list.metrics.map((m) => m.column), ['OnHand', 'Available', 'StockDays']);
-  assert.deepEqual([...charts.values()].filter((c) => c.type === 'kpi').map((c) => c.encoding.value), ['OnHand', 'Available', 'MaxBuild', 'TotalSupply']);
+  assert.deepEqual([...charts.values()].filter((c) => c.type === 'kpi').map((c) => c.encoding.value), ['OnHand', 'Available', 'MaxBuild', 'TotalSupply', 'MaxBuild']);
   assert.deepEqual([...new Set(r.value.cards.map((c) => c.tab))], ['成品', '共用子件']);
   assert.deepEqual(r.value.filters.map((f) => [f.name, f.hidden]), [['itemCode', true]]);
   for (const q of queries.values()) for (const p of q.params) if (p.name === 'planQty') assert.equal(p.required, false);
@@ -31,6 +32,12 @@ test('库存与齐套模板：查询、图表、看板都通过保存时的校�
 
 test('库存与齐套模板：声明的输出列都在 SQL 里', () => {
   for (const q of tpl.queries) {
+    // 取数后计算的查询：最终列由 bi-compute 给出
+    const compute = computeOf(q.sqlText);
+    if (compute) {
+      assert.deepEqual(q.columns.map((c) => c.column).sort(), Object.keys(compute.columns).sort(), q.queryKey);
+      continue;
+    }
     for (const c of q.columns) assert.match(q.sqlText, new RegExp(`\\b${c.column}\\b`), `${q.queryKey}.${c.column}`);
   }
 });

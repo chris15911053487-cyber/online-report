@@ -5,10 +5,12 @@
  * - 可用量 = 现存 - 已承诺（已下达工单、销售订单占用的不能再用）；在途 / 在产单独列，不算进可用量
  * - 单位用量 = BOM 行用量 / BOM 基准数量（OITT.Qauntity，SAP 字段名本身就是这个拼写），同一子件多行先合并
  * - 计划数量可不填：不填时需求量、缺口为空，状态按「够不够做 1 个」判断；可产量与计划数量无关，始终有值
- * - 只展开一层；半成品点行下钻看它自己的 BOM
+ * - 「齐套还能加工」只展开一层（半成品按现有库存算）；「含现做半成品」逐层拆到原料（multiSql + src/kit-explode.js）
  * - 成品 = 物料组编码 FINISHED_GROUP；各成品的可加工数量都按「只做这一个」算，共用子件时不能相加
  * - 看板按全部仓库算；查询保留可选参数 whs（不传 = 全部），供下钻批次、Agent 提问限定仓库
  */
+const { MAX_LEVEL } = require('../kit-explode');
+
 const TODAY = 'CAST(DATEADD(HOUR, 8, SYSUTCDATETIME()) AS date)';
 // 多选参数绑定为 JSON 数组文本 ["01","02"]；按带引号的编码查找，不用 OPENJSON（SQL Server 2016 / 兼容级别 130 以下没有）
 const whsIn = (col) => `(@whs IS NULL OR CHARINDEX(N'"' + ${col} + N'"', @whs) > 0)`;
@@ -136,6 +138,40 @@ const SUPPLY_NOTE = '可用 = 现存 - 已承诺；齐套可加工 = 各子件�
 
 const KIT_NOTE = '可用量 = 现存 - 已承诺；计划数量不填时不算需求量和缺口，状态按够不够做 1 个判断；缺口 = 需求量 - 可用量（小于 0 按 0）；BOM 只展开一层，按基准数量折算单位用量；资源、文本行和用量为负的副产品不计；不管库存的物料不参与齐套判断。未单独计入 BOM 损耗。';
 
+/**
+ * 多层 BOM 明细：每行一条「父件 → 子件」关系 + 子件库存，逐层往下取；抵扣与求最大值在 kit-explode.js。
+ * 递归里不能聚合 / 去重，所以先只递归取关系，再按「父件 + 子件」合并用量；层数上限同时截断循环引用。
+ * @param {string} compute bi-compute.js 里的计算名
+ */
+const multiSql = (compute) => `WITH Tree AS (
+  SELECT T1.Father, T1.Code AS ItemCode, 1 AS Lvl
+  FROM ITT1 T1 WHERE T1.Father = @itemCode AND T1.Type = 4 AND T1.Quantity > 0
+  UNION ALL
+  SELECT T1.Father, T1.Code, R.Lvl + 1
+  FROM Tree R INNER JOIN ITT1 T1 ON T1.Father = R.ItemCode
+  WHERE T1.Type = 4 AND T1.Quantity > 0 AND R.Lvl < ${MAX_LEVEL}
+), Edge AS (
+  SELECT Father, ItemCode, MAX(Lvl) AS Lvl FROM Tree GROUP BY Father, ItemCode
+), Stock AS (
+  SELECT W.ItemCode, SUM(W.OnHand - W.IsCommited) AS Available
+  FROM OITW W WHERE W.ItemCode IN (SELECT ItemCode FROM Edge) AND ${whsIn('W.WhsCode')}
+  GROUP BY W.ItemCode
+), Qty AS (
+  SELECT E.Father, E.ItemCode, E.Lvl, CAST(SUM(T1.Quantity / NULLIF(T0.Qauntity, 0)) AS DECIMAL(28, 12)) AS UnitQty
+  FROM Edge E INNER JOIN OITT T0 ON T0.Code = E.Father
+  INNER JOIN ITT1 T1 ON T1.Father = E.Father AND T1.Code = E.ItemCode
+  WHERE T1.Type = 4 AND T1.Quantity > 0
+  GROUP BY E.Father, E.ItemCode, E.Lvl
+)
+SELECT Q.Father, Q.ItemCode, Q.UnitQty, Q.Lvl, I.ItemName, I.InvntryUom AS Uom, I.InvntItem, ISNULL(S.Available, 0) AS Available,
+  CASE WHEN EXISTS (SELECT 1 FROM OITT X WHERE X.Code = Q.ItemCode) THEN 1 ELSE 0 END AS HasBom
+FROM Qty Q
+INNER JOIN OITM I ON I.ItemCode = Q.ItemCode
+LEFT JOIN Stock S ON S.ItemCode = Q.ItemCode
+ORDER BY Q.Lvl, Q.Father, Q.ItemCode
+-- @compute ${compute}`;
+const MULTI_NOTE = `半成品先用现有可用库存，不够的按它自己的 BOM 继续往下拆，直到原料（最多 ${MAX_LEVEL} 层）；同一种料在几处用到时合并后只扣一次库存；不管库存但有 BOM 的虚拟件直接往下拆。可用 = 现存 - 已承诺，不含在途。没考虑现做半成品的时间、产能和损耗；每个成品按「只做这一个」算，共用料时不能相加。`;
+
 const queries = [
   {
     queryKey: 'stock_warehouses',
@@ -175,6 +211,33 @@ FROM Supply T0`,
     ],
     caliberNote: SUPPLY_NOTE,
     sampleQuestions: ['Y01-002 还有多少库存，还能加工多少？', 'AS168 的库存还能用多少天？', '生产 AS168 的瓶颈料是什么？'],
+  },
+  {
+    queryKey: 'item_supply_multi',
+    label: '多层齐套可加工',
+    description: '半成品不够时也现做，把 BOM 逐层拆到原料，某个成品最多能加工多少、真正的瓶颈原料是哪个',
+    sqlText: multiSql('kit-summary'),
+    params: [P_ITEM, P_WHS],
+    columns: [
+      num('MaxBuild', '含现做半成品可加工'), dim('Bottleneck', '瓶颈原料'), num('SemiCount', '半成品种数', 'integer'),
+      num('MakeCount', '要现做的半成品种数', 'integer'), attr('BuildText', '说明'),
+    ],
+    caliberNote: MULTI_NOTE,
+    sampleQuestions: ['把半成品也现做，AS168 最多能做多少？', '生产 AS168 真正缺的原料是什么？'],
+  },
+  {
+    queryKey: 'bom_multi_lines',
+    label: '多层 BOM 用料',
+    description: '某个成品拆到各层的全部用料：每种原料够做多少成品、哪些半成品要现做多少',
+    sqlText: multiSql('kit-lines'),
+    params: [P_ITEM, P_WHS],
+    columns: [
+      attr('ItemCode', '物料编码'), dim('ItemName', '物料名称'), attr('Lvl', '层级'), dim('Kind', '类型'),
+      num('MaxBuild', '够做成品数'), num('Available', '可用量'), num('UnitQty', '每个成品总用量'), num('NeedQty', '做到最多时需要'),
+      num('MakeQty', '要现做'), attr('Uom', '单位'), dim('Note', '提示'),
+    ],
+    caliberNote: `${MULTI_NOTE}够做成品数 = 只看这一种原料时最多能做的成品数，已算上现有半成品能顶掉的部分；每个成品总用量 = 不用现有半成品、全部从头做时的用量。`,
+    sampleQuestions: ['做 AS168 要先做哪些半成品？'],
   },
   {
     queryKey: 'fg_overview',
@@ -445,6 +508,14 @@ const charts = [
     drill: [{
       queryKey: 'stock_monthly_flow', label: '近 12 个月出入库', type: 'bar', open: 'panel',
       encoding: { dimension: 'FlowMonth', values: ['InQty', 'OutQty'] },
+    }],
+  },
+  {
+    chartKey: 'kit_max_build_multi', label: '含现做半成品', type: 'kpi', queryKey: 'item_supply_multi',
+    encoding: { value: 'MaxBuild', label: 'BuildText' }, size: { w: 3, h: 1 },
+    drill: [{
+      queryKey: 'bom_multi_lines', label: '各层用料', type: 'table',
+      encoding: { columns: ['ItemCode', 'ItemName', 'Note', 'MaxBuild', 'Available', 'NeedQty', 'MakeQty', 'UnitQty', 'Uom', 'Kind', 'Lvl'], barColumns: ['MaxBuild'] },
     }],
   },
   {
