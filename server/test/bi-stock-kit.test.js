@@ -29,3 +29,9 @@ test('库存与齐套模板：声明的输出列都在 SQL 里', () => {
     for (const c of q.columns) assert.match(q.sqlText, new RegExp(`\\b${c.column}\\b`), `${q.queryKey}.${c.column}`);
   }
 });
+
+test('库存与齐套模板：不用 SQL Server 2016 以上才有的函数（客户库版本较低）', () => {
+  for (const q of tpl.queries) {
+    assert.doesNotMatch(q.sqlText, /\b(OPENJSON|JSON_VALUE|STRING_SPLIT|STRING_AGG|CONCAT_WS|TRIM|GREATEST|LEAST)\s*\(/i, q.queryKey);
+  }
+});

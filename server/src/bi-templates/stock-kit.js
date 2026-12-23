@@ -8,7 +8,8 @@
  * - 仓库筛选不选 = 全部仓库
  */
 const TODAY = 'CAST(DATEADD(HOUR, 8, SYSUTCDATETIME()) AS date)';
-const whsIn = (col) => `(@whs IS NULL OR ${col} IN (SELECT value FROM OPENJSON(@whs)))`;
+// 多选参数绑定为 JSON 数组文本 ["01","02"]；按带引号的编码查找，不用 OPENJSON（SQL Server 2016 / 兼容级别 130 以下没有）
+const whsIn = (col) => `(@whs IS NULL OR CHARINDEX(N'"' + ${col} + N'"', @whs) > 0)`;
 // 消耗：销售交货 / 发票、退货冲减、发货（含生产领料）；不含调拨。出 - 入 可自动抵掉取消单据
 const USAGE_TYPES = '(13, 14, 15, 16, 60)';
 
