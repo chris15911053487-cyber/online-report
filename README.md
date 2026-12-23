@@ -289,7 +289,7 @@ cd frontend && npm run lint:colors    # 检查是否有写死的颜色（主题�
 | 查询编辑器 SQL 下方 **AI 修改** | 一句话改口径（「扣掉退货」「改成不含税」「加一个销售员参数」）→ 改 SQL、同步参数 / 列 / 口径并试运行；去掉的输出列会提醒（图表可能引用）；可撤销 |
 | 查询编辑器「⑤ 输出列」**AI 补全语义** | 试运行拿到输出列与样例，补列的中文名 / 角色 / 格式、说明、口径、示例问法；**只填空着的**，已填写的不动；可撤销 |
 
-**看板模板「物料库存与齐套」**：定义在 `server/src/bi-templates/stock-kit.js`（8 条查询 + 14 张图表 + 看板 `stock_kit`，筛选 `itemCode` / `planQty` / `whs`），由 `server/scripts/install-bi-stock-kit.js` 安装：`npm run install-bi-stock-kit` 只试运行，加 `-- --install` 才写入，任何一条查询报错就不写；`--item=` / `--qty=` 设默认物料与数量，`--force` 覆盖同名定义。默认仅管理员可见并显示在管理员首页。口径见该文件头部注释。
+**看板模板「物料库存与齐套」**：定义在 `server/src/bi-templates/stock-kit.js`（8 条查询 + 14 张图表 + 看板 `stock_kit`，筛选 `itemCode` / `planQty` / `whs`），由 `server/scripts/install-bi-stock-kit.js` 安装：`npm run install-bi-stock-kit` 只试运行，加 `-- --install` 才写入，任何一条查询报错就不写；`--item=` / `--qty=` 设默认物料与数量，`planQty` 可不填（只看库存与可加工数量），`--force` 更新同名定义（沿用现有查询角色、看板首页设置）。默认仅管理员可见并显示在管理员首页。口径见该文件头部注释。
 
 **📌 对话结果收藏到看板**（仅管理员）：Agent 页结果卡片、AI 助手回答下方，凡本轮用 `run_sql` 临时查出的数，都显示「收藏到看板」。点击后**新标签页**打开「BI 看板管理」（对话页不动），弹窗展示原问题与 SQL →「AI 整理成查询」：保持口径，把写死的月份 / 日期 / 编码改成参数（如 GETDATE 推算的上月 → `@period`，`TOP 5` → `TOP (@top)` 默认 5），补名称、口径、列语义、示例问法（第一条用原问法），推荐 1~3 张图表 → 试运行与自我修正同 AI 起草 → 之后同样是确认查询 → 确认图表。SQL 经 `localStorage`（`bi_pending_pin`，10 分钟内有效，读到即清除）传给新标签页。接口 `POST /admin/bi/ai/draft-from-sql`（`{ sql, question }`）。
 

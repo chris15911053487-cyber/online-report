@@ -4,7 +4,8 @@
  * 口径（各查询共用，改这里就全改）：
  * - 可用量 = 现存 - 已承诺（已下达工单、销售订单占用的不能再用）；在途 / 在产单独列，不算进可用量
  * - 单位用量 = BOM 行用量 / BOM 基准数量（OITT.Qauntity，SAP 字段名本身就是这个拼写），同一子件多行先合并
- * - 只展开一层；半成品点行下钻看它自己的 BOM，计划数量取上一层的缺口
+ * - 计划数量可不填：不填时需求量、缺口为空，状态按「够不够做 1 个」判断；可产量与计划数量无关，始终有值
+ * - 只展开一层；半成品点行下钻看它自己的 BOM，计划数量取上一层的缺口（上层没填则也不填）
  * - 仓库筛选不选 = 全部仓库
  */
 const TODAY = 'CAST(DATEADD(HOUR, 8, SYSUTCDATETIME()) AS date)';
@@ -14,7 +15,7 @@ const whsIn = (col) => `(@whs IS NULL OR CHARINDEX(N'"' + ${col} + N'"', @whs) >
 const USAGE_TYPES = '(13, 14, 15, 16, 60)';
 
 const P_ITEM = { name: 'itemCode', type: 'string', label: '物料编码', required: true };
-const P_QTY = { name: 'planQty', type: 'number', label: '计划生产数量', required: true, min: 0 };
+const P_QTY = { name: 'planQty', type: 'number', label: '计划生产数量', required: false, min: 0 };
 const P_WHS = {
   name: 'whs', type: 'list', label: '仓库', required: false,
   optionsQuery: { queryKey: 'stock_warehouses', valueColumn: 'WhsCode', labelColumn: 'WhsName' },
@@ -39,7 +40,7 @@ const KIT_CTE = `WITH Bom AS (
   GROUP BY W.ItemCode
 ), Base AS (
   SELECT B.Seq, B.ItemCode, I.ItemName, I.InvntryUom AS Uom, I.InvntItem, B.UnitQty,
-    CAST(B.UnitQty * @planQty AS DECIMAL(28, 6)) AS NeedQty,
+    CAST(B.UnitQty * ISNULL(@planQty, 1) AS DECIMAL(28, 6)) AS CheckQty,
     ISNULL(S.OnHand, 0) AS OnHand, ISNULL(S.Committed, 0) AS Committed, ISNULL(S.OnOrder, 0) AS OnOrder,
     ISNULL(S.OnHand, 0) - ISNULL(S.Committed, 0) AS Available
   FROM Bom B
@@ -47,18 +48,21 @@ const KIT_CTE = `WITH Bom AS (
   LEFT JOIN Stock S ON S.ItemCode = B.ItemCode
 ), Kit AS (
   SELECT B.*,
-    CASE WHEN B.InvntItem = 'N' OR B.NeedQty <= 0 OR B.NeedQty <= B.Available THEN 0 ELSE B.NeedQty - B.Available END AS Shortage,
+    CASE WHEN @planQty IS NULL THEN NULL ELSE B.CheckQty END AS NeedQty,
+    CASE WHEN @planQty IS NULL THEN NULL
+      WHEN B.InvntItem = 'N' OR B.CheckQty <= 0 OR B.CheckQty <= B.Available THEN 0
+      ELSE B.CheckQty - B.Available END AS Shortage,
     CASE WHEN B.InvntItem = 'N' THEN NULL WHEN B.Available <= 0 THEN 0 ELSE B.Available / B.UnitQty END AS MaxBuild,
     CASE WHEN B.InvntItem = 'N' THEN NULL WHEN B.Available + B.OnOrder <= 0 THEN 0
       ELSE (B.Available + B.OnOrder) / B.UnitQty END AS MaxBuildAll,
     CASE WHEN B.InvntItem = 'N' THEN N'不管库存'
-      WHEN B.NeedQty <= 0 OR B.NeedQty <= B.Available THEN N'齐套'
-      WHEN B.NeedQty <= B.Available + B.OnOrder THEN N'在途可补'
+      WHEN B.CheckQty <= 0 OR B.CheckQty <= B.Available THEN N'齐套'
+      WHEN B.CheckQty <= B.Available + B.OnOrder THEN N'在途可补'
       ELSE N'缺料' END AS KitStatus
   FROM Base B
 )`;
 
-const KIT_NOTE = '可用量 = 现存 - 已承诺；缺口 = 需求量 - 可用量（小于 0 按 0）；BOM 只展开一层，按基准数量折算单位用量；资源、文本行和用量为负的副产品不计；不管库存的物料不参与齐套判断。未单独计入 BOM 损耗。';
+const KIT_NOTE = '可用量 = 现存 - 已承诺；计划数量不填时不算需求量和缺口，状态按够不够做 1 个判断；缺口 = 需求量 - 可用量（小于 0 按 0）；BOM 只展开一层，按基准数量折算单位用量；资源、文本行和用量为负的副产品不计；不管库存的物料不参与齐套判断。未单独计入 BOM 损耗。';
 
 const queries = [
   {
@@ -181,21 +185,21 @@ SELECT MIN(K.MaxBuild) AS MaxBuild, MIN(K.MaxBuildAll) AS MaxBuildAll,
   (SELECT TOP (1) N'瓶颈：' + X.ItemCode + N' ' + ISNULL(X.ItemName, N'') FROM Kit X
     WHERE X.MaxBuild IS NOT NULL ORDER BY X.MaxBuild, X.Seq) AS Bottleneck,
   COUNT(K.MaxBuild) AS PartCount,
-  ISNULL(SUM(CASE WHEN K.Shortage > 0 THEN 1 ELSE 0 END), 0) AS ShortCount,
+  ISNULL(SUM(CASE WHEN K.KitStatus IN (N'缺料', N'在途可补') THEN 1 ELSE 0 END), 0) AS ShortCount,
   SUM(CASE WHEN K.KitStatus = N'齐套' THEN 1.0 ELSE 0 END) / NULLIF(COUNT(K.MaxBuild), 0) AS KitRate
 FROM Kit K`,
     params: [P_ITEM, P_QTY, P_WHS],
     columns: [
-      num('MaxBuild', '最大可产量'), num('MaxBuildAll', '含在途可产量'), attr('Bottleneck', '瓶颈料'),
+      num('MaxBuild', '可加工数量'), num('MaxBuildAll', '含在途可加工数量'), attr('Bottleneck', '瓶颈料'),
       num('PartCount', '子件种类', 'integer'), num('ShortCount', '缺料种类', 'integer'), num('KitRate', '齐套率', 'percent'),
     ],
-    caliberNote: `最大可产量 = 各子件「可用量 ÷ 单位用量」的最小值，是在已下达工单之外还能多生产的数量；齐套率 = 齐套子件种类 ÷ 子件种类。${KIT_NOTE}`,
+    caliberNote: `可加工数量 = 各子件「可用量 ÷ 单位用量」的最小值，是在已下达工单之外还能多生产的数量；齐套率 = 齐套子件种类 ÷ 子件种类。${KIT_NOTE}`,
     sampleQuestions: ['现有库存最多能生产多少 AS168？', '生产 Y01-002 的瓶颈料是什么？'],
   },
   {
     queryKey: 'bom_kit_lines',
     label: 'BOM 齐套明细',
-    description: '生产指定数量时每个子件需要多少、可用多少、缺多少',
+    description: '按 BOM 拆解看每个子件的库存、可用量和够做多少；填了计划数量再看需要多少、缺多少',
     sqlText: `${KIT_CTE}
 SELECT K.ItemCode, K.ItemName, K.Uom, K.KitStatus, K.UnitQty, K.NeedQty, K.Available, K.Shortage, K.OnOrder,
   K.MaxBuild, K.OnHand, K.Committed,
@@ -206,7 +210,7 @@ ORDER BY CASE WHEN K.MaxBuild IS NULL THEN 1 ELSE 0 END, K.MaxBuild, K.Seq`,
     columns: [
       attr('ItemCode', '子件编码'), dim('ItemName', '子件名称'), attr('Uom', '单位'), dim('KitStatus', '状态'),
       num('UnitQty', '单位用量'), num('NeedQty', '需求量'), num('Available', '可用量'), num('Shortage', '缺口'),
-      num('OnOrder', '在途/在产'), num('MaxBuild', '单料可产量'), num('OnHand', '现存量'), num('Committed', '已承诺'),
+      num('OnOrder', '在途/在产'), num('MaxBuild', '够做数量'), num('OnHand', '现存量'), num('Committed', '已承诺'),
       attr('HasBom', '下级 BOM'),
     ],
     caliberNote: KIT_NOTE,
@@ -252,7 +256,7 @@ const kpi = (chartKey, label, queryKey, value, extra = {}, drill = []) => ({
 const table = (chartKey, label, queryKey, cols, drill = [], subtitle = '') => ({
   chartKey, label, subtitle, type: 'table', queryKey, encoding: { columns: cols }, drill,
 });
-const KIT_COLS = ['ItemCode', 'ItemName', 'KitStatus', 'Uom', 'UnitQty', 'NeedQty', 'Available', 'Shortage', 'OnOrder', 'MaxBuild', 'HasBom'];
+const KIT_COLS = ['ItemCode', 'ItemName', 'KitStatus', 'Uom', 'UnitQty', 'OnHand', 'Committed', 'Available', 'MaxBuild', 'OnOrder', 'NeedQty', 'Shortage', 'HasBom'];
 const TO_LINES = { queryKey: 'bom_kit_lines', label: '齐套明细', type: 'table', encoding: { columns: KIT_COLS } };
 const nextLevel = (label) => ({ ...TO_LINES, label, bind: { itemCode: 'ItemCode', planQty: 'Shortage' } });
 
@@ -261,14 +265,14 @@ const charts = [
   kpi('stock_available', '可用量（现存 - 已承诺）', 'stock_item_summary', 'Available'),
   kpi('stock_monthly_use', '月均消耗', 'stock_item_summary', 'MonthlyUse'),
   kpi('stock_cover_days', '可用天数', 'stock_item_summary', 'CoverDays'),
-  kpi('kit_max_build', '最大可产量', 'bom_kit_summary', 'MaxBuild', { label: 'Bottleneck' }, [TO_LINES]),
-  kpi('kit_max_build_all', '含在途可产量', 'bom_kit_summary', 'MaxBuildAll'),
+  kpi('kit_max_build', '齐套可加工数量', 'bom_kit_summary', 'MaxBuild', { label: 'Bottleneck' }, [TO_LINES]),
+  kpi('kit_max_build_all', '含在途可加工数量', 'bom_kit_summary', 'MaxBuildAll'),
   kpi('kit_short_count', '缺料种类', 'bom_kit_summary', 'ShortCount', {}, [TO_LINES]),
   kpi('kit_rate', '齐套率', 'bom_kit_summary', 'KitRate'),
-  table('kit_lines', 'BOM 齐套明细', 'bom_kit_lines', KIT_COLS, [nextLevel('下级 BOM'), nextLevel('再下一级 BOM')],
-    '计划生产 {planQty}，瓶颈料排在最前；点有下级 BOM 的行看下一层'),
+  table('kit_lines', 'BOM 子件库存与齐套', 'bom_kit_lines', KIT_COLS, [nextLevel('下级 BOM'), nextLevel('再下一级 BOM')],
+    '瓶颈料排在最前；填了计划生产数量才算需求量和缺口；点有下级 BOM 的行看下一层'),
   {
-    chartKey: 'kit_bottleneck', label: '各子件可产量', subtitle: '最短的就是瓶颈', type: 'bar', queryKey: 'bom_kit_lines',
+    chartKey: 'kit_bottleneck', label: '各子件够做多少', subtitle: '最短的就是瓶颈', type: 'bar', queryKey: 'bom_kit_lines',
     encoding: { dimension: 'ItemName', value: 'MaxBuild', horizontal: true, topN: 10 },
   },
   table('kit_open_supply', '子件在途明细', 'bom_open_supply',
@@ -285,15 +289,15 @@ const charts = [
     ['BatchNo', 'WhsName', 'Quantity', 'InDate', 'AgeDays', 'ExpDate', 'DaysLeft']),
 ];
 
-/** @param {{ itemCode?: string, planQty?: number }} [opts] 筛选默认值 */
-function buildDashboard({ itemCode = 'Y01-002', planQty = 100 } = {}) {
+/** @param {{ itemCode?: string, planQty?: number | null }} [opts] 筛选默认值；planQty 不传 = 不填 */
+function buildDashboard({ itemCode = 'Y01-002', planQty = null } = {}) {
   return {
     dashboardKey: 'stock_kit',
     label: '物料库存与齐套',
-    description: '选一个物料和计划生产数量，看库存够不够、BOM 缺什么料、最多能生产多少',
+    description: '选一个物料，看现有库存、BOM 各子件库存、齐套能加工多少；填计划生产数量可再看缺什么料',
     filters: [
       { name: 'itemCode', label: '物料编码', type: 'string', default: itemCode },
-      { name: 'planQty', label: '计划生产数量', type: 'string', default: String(planQty) },
+      { name: 'planQty', label: '计划生产数量（可不填）', type: 'string', ...(planQty == null ? {} : { default: String(planQty) }) },
       {
         name: 'whs', label: '仓库', type: 'select', multiple: true,
         optionsQuery: { queryKey: 'stock_warehouses', valueColumn: 'WhsCode', labelColumn: 'WhsName' },

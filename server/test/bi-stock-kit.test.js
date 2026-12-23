@@ -22,6 +22,10 @@ test('库存与齐套模板：查询、图表、看板都通过保存时的校�
   assert.ok(r.ok, r.error);
   assert.equal(r.value.cards.length, tpl.charts.length);
   assert.equal(r.value.filters[0].default, 'A1');
+  assert.equal(r.value.filters[1].default, '5');
+  // 计划数量可不填：看板没有默认值，查询参数非必填
+  assert.equal('default' in tpl.buildDashboard().filters[1], false);
+  for (const q of queries.values()) for (const p of q.params) if (p.name === 'planQty') assert.equal(p.required, false);
 });
 
 test('库存与齐套模板：声明的输出列都在 SQL 里', () => {

@@ -2,8 +2,9 @@
  * 安装「物料库存与齐套」看板（定义见 src/bi-templates/stock-kit.js）：
  *   npm run install-bi-stock-kit                        只试运行：只读查询，打印结果，不写库
  *   npm run install-bi-stock-kit -- --install           试运行全部通过后写入
- *   可选：--item=Y01-002 --qty=100                      试运行与看板默认的物料、数量
- *   可选：--force                                       覆盖同名的查询 / 图表 / 看板（默认保留已有的）
+ *   可选：--item=Y01-002 --qty=100                      试运行与看板默认的物料、计划数量（数量默认不填）
+ *   可选：--force                                       更新同名的查询 / 图表 / 看板（默认保留已有的）；
+ *                                                       查询可见角色、看板首页设置与启用状态沿用现有的
  */
 require('dotenv').config({ path: require('path').join(__dirname, '..', '..', '.env') });
 require('dotenv').config({ path: require('path').join(__dirname, '..', '.env'), override: true });
@@ -27,8 +28,9 @@ function must(r, what) {
 
 async function main() {
   const itemCode = opt('item', 'Y01-002');
-  const planQty = Number(opt('qty', '100'));
-  if (!Number.isFinite(planQty) || planQty < 0) throw new Error('--qty 须为不小于 0 的数字');
+  const qtyText = opt('qty', '');
+  const planQty = qtyText === '' ? null : Number(qtyText);
+  if (planQty !== null && (!Number.isFinite(planQty) || planQty < 0)) throw new Error('--qty 须为不小于 0 的数字');
   const force = has('--force');
   const by = { code: 'template', name: '看板模板' };
 
@@ -37,14 +39,19 @@ async function main() {
   // 已有的同名定义默认保留；试运行与引用校验都按最终会生效的那一份
   const queryMap = new Map((await listAllQueries(pool)).map((q) => [q.queryKey, q]));
   const chartMap = new Map((await listAllCharts(pool)).map((c) => [c.chartKey, c]));
-  const keepDashboard = !force && (await getDashboard(pool, 'stock_kit'));
-  const newQueries = tpl.queries.filter((q) => force || !queryMap.has(q.queryKey)).map((q) => must(validateQueryInput(q), q.label));
+  const oldDashboard = await getDashboard(pool, 'stock_kit');
+  const keepDashboard = !force && oldDashboard;
+  const newQueries = tpl.queries.filter((q) => force || !queryMap.has(q.queryKey)).map((q) => {
+    const old = queryMap.get(q.queryKey);
+    return must(validateQueryInput(old ? { ...q, roles: old.roles, enabled: old.enabled } : q), q.label);
+  });
   for (const q of newQueries) queryMap.set(q.queryKey, q);
   const newCharts = tpl.charts.filter((c) => force || !chartMap.has(c.chartKey)).map((c) => must(validateChartInput(c, queryMap), c.label));
   for (const c of newCharts) chartMap.set(c.chartKey, c);
-  const dashboard = must(validateDashboardInput(tpl.buildDashboard({ itemCode, planQty }), { charts: chartMap, queries: queryMap }), '看板');
+  const keepSettings = oldDashboard ? { homeRoles: oldDashboard.homeRoles, homeSort: oldDashboard.homeSort, enabled: oldDashboard.enabled } : {};
+  const dashboard = must(validateDashboardInput({ ...tpl.buildDashboard({ itemCode, planQty }), ...keepSettings }, { charts: chartMap, queries: queryMap }), '看板');
 
-  console.log(`试运行：物料 ${itemCode}，计划数量 ${planQty}（只读）`);
+  console.log(`试运行：物料 ${itemCode}，计划数量 ${planQty ?? '不填'}（只读）`);
   let failed = 0;
   for (const { queryKey } of tpl.queries) {
     const q = queryMap.get(queryKey);
@@ -66,8 +73,8 @@ async function main() {
   for (const q of newQueries) await upsertQuery(pool, q, by);
   for (const c of newCharts) await upsertChart(pool, c, by);
   if (!keepDashboard) await upsertDashboard(pool, dashboard, by);
-  console.log(`\n已写入：查询 ${newQueries.length}、图表 ${newCharts.length}、看板 ${keepDashboard ? 0 : 1}（已有的同名项${force ? '已覆盖' : '保留不动'}）。`);
-  console.log('管理员登录后在首页「我的工作台」就能看到「物料库存与齐套」；给其他角色用，在「BI 看板管理」里给查询和看板加角色。');
+  console.log(`\n已写入：查询 ${newQueries.length}、图表 ${newCharts.length}、看板 ${keepDashboard ? 0 : 1}（已有的同名项${force ? '已更新，角色与首页设置沿用' : '保留不动'}）。`);
+  if (!oldDashboard) console.log('管理员登录后在首页「我的工作台」就能看到「物料库存与齐套」；给其他角色用，在「BI 看板管理」里给查询和看板加角色。');
 }
 
 main()
