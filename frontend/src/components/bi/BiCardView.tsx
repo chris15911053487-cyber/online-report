@@ -364,13 +364,17 @@ function TableBody({
   const barCols = (encoding.barColumns || []).filter((c) => cols.some((x) => x.column === c))
   const barMax = dataBarScale(rows, barCols, encoding.barShared)
   const isNum = (v: unknown) => typeof v === 'number' || (typeof v === 'string' && v.trim() !== '' && Number.isFinite(Number(v)))
+  // 表头与单元格同向对齐：数字列靠右（数据条列的条从左画起，表头仍靠左）
+  const numeric = new Set(
+    cols.filter((c) => !(c.column in barMax) && (c.format != null || isNum(allRows.find((r) => r[c.column] != null && r[c.column] !== '')?.[c.column]))).map((c) => c.column),
+  )
   const table = (
     <div className="overflow-auto border border-line rounded-lg min-h-0" style={{ maxHeight }}>
       <table className="min-w-full text-[12px]">
         <thead className="bg-surface-2 sticky top-0 z-[1]">
           <tr>
             {cols.map((c) => (
-              <th key={c.column} scope="col" className="px-2.5 py-1.5 text-left font-medium text-muted whitespace-nowrap">
+              <th key={c.column} scope="col" className={`px-2.5 py-1.5 font-medium text-muted whitespace-nowrap ${numeric.has(c.column) ? 'text-right' : 'text-left'}`}>
                 {columnHeader(c.label || columnLabel(encoding, c.column), c)}
               </th>
             ))}
@@ -423,7 +427,8 @@ function TableBody({
                   )
                 }
                 return (
-                  <td key={c.column} className={`px-2.5 py-1.5 whitespace-nowrap text-fg-2 ${num ? 'text-right tabular-nums' : ''}`}>
+                  // 文字列限宽，个别超长名称不撑开整列；鼠标停留看全文
+                  <td key={c.column} title={!num && v != null ? String(v) : undefined} className={`px-2.5 py-1.5 whitespace-nowrap text-fg-2 ${num ? 'text-right tabular-nums' : 'max-w-[16rem] truncate'}`}>
                     {c.format || c.scale ? formatValue(v, cellFormat(c)) : v == null ? '' : String(v)}
                   </td>
                 )
