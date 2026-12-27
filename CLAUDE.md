@@ -107,6 +107,7 @@ cd frontend && npm run lint
 - AI 辅助（`bi-draft.js`，都只返回草稿）：起草查询 + 1~3 张图表（`/admin/bi/ai/draft`，选表 → 读 INFORMATION_SCHEMA / CUFD → 生成 → `checkAndRun` 只读校验 + 试运行 → 报错交回 AI 修正 ≤3 轮）；按一句话改查询（`/admin/bi/ai/revise-query`）；补全语义层（`/admin/bi/ai/enrich-query`，前端只填空着的）。前端 `AiDraftModal` → `QueryEditor` → `AiChartsReview`。对话收藏：`run_sql` 的 SQL → `components/bi/PinToDashboard`（Agent 页 / AI 助手，仅管理员）→ `utils/biPin.ts`（localStorage 传给新标签页）→ `AiDraftModal` 的 `fromSql` 模式 → `/admin/bi/ai/draft-from-sql`（参数化 + 语义，同一修正循环）。禁用表清单在 `bi-draft.js` 的 `DENY_*`
 - 下钻打开方式：`drill[].open` = `inline`（卡片内切换）/ `panel`（明细面板），不写 = 表格走面板、图表在卡片内（`utils/biDrill.ts` 的 `drillOpenMode`，后端 `normalizeDrill` 同一规则）。面板 `components/bi/DrillPanel.tsx`（PC 无遮罩右侧抽屉，经 `panelHost` 挂进 AgentRunView 看板栏，可并排；手机全屏面板；新标签页 `/bi/drill` = `views/BiDrillView.tsx`），地址 `?drill=` + `router.ts` 的 `openHistoryOverlay`（返回键先关面板、刷新恢复）；导出 `POST /bi/export`（`bi-export.js`）
 - 首页工作台：看板 `home_roles_json` / `home_sort` 选角色 → `GET /home/dashboards`（`pickHomeDashboards`）→ `components/bi/HomeDashboards.tsx`（首页 `CatalogView` 顶部）；按人取数用会话变量 `@_loginUser` 或 `@_user_<OUSR字段>`（`bi-exec.js` 的 `loadUserAttrs`，字段为空报错不绑空，口令类字段拒绝）
+- 看板模板：`server/src/bi-templates/*.js` + `server/scripts/install-bi-*.js`（库存齐套 `stock-kit`、单品毛利 `item-margin`）；加权价来源推算在 `cost-trace.js`（`@compute cost-*`）
 - 图表默认尺寸按类型（`utils/bi.ts` 的 `defaultChartSize`，后端 `bi-charts.js` 的 `DEFAULT_WIDTH` 须一致）
 
 ### IM 与消息

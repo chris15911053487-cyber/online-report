@@ -365,6 +365,13 @@ export function DashboardView({
         setFilter(name, v)
         setLandscapeId(null)
         if (auto) return
+        // 明细在另一个页签：切过去并回到顶部
+        const target = card.encoding.selectFilter?.tab
+        if (target && target !== tab && tabs.includes(target)) {
+          setPickedTab(target)
+          requestAnimationFrame(() => rootRef.current?.scrollIntoView({ block: 'start' }))
+          return
+        }
         if (card === master) {
           detail.show()
           if (!wide) requestAnimationFrame(() => rootRef.current?.scrollIntoView({ block: 'start' }))
@@ -377,6 +384,10 @@ export function DashboardView({
       },
     }
   }
+
+  // 当前页签要先在别的页签里点一行才有内容（selectFilter.tab），还没选时给提示，不让卡片各自报缺参数
+  const picker = tabs.length > 1 ? dashboard.cards.find((c) => c.encoding.selectFilter?.tab === tab && c.tab !== tab && linkOf(c)) : undefined
+  const needPick = !!picker && !filters[linkOf(picker)!]
 
   const cardProps = (card: BiCard) => ({
     card,
@@ -486,6 +497,8 @@ export function DashboardView({
             </div>
           )}
         </div>
+      ) : needPick ? (
+        <p className="text-[13px] text-subtle py-10 text-center">先在「{picker!.tab}」的表格里点一行，或在上方筛选里填写</p>
       ) : (
         grid(visible)
       )}

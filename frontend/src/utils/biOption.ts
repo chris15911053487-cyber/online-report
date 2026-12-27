@@ -9,7 +9,7 @@
  * 同时返回 rowAt(dataIndex, seriesName)：把 ECharts 点击事件映射回结果集里的那一行，
  * 供下钻（bind 取列值）和「问 AI」（组装上下文）使用。
  */
-import { formatValue, sumModesFor, toNumber, type BiEncoding, type BiFormat } from './bi'
+import { formatValue, sumModesFor, toNumber, valueFormat, type BiEncoding } from './bi'
 
 export type BiRow = Record<string, unknown>
 export type BiChartType = 'bar' | 'line' | 'pie' | 'waterfall' | 'sankey'
@@ -59,7 +59,7 @@ const str = (v: unknown) => (v == null ? '' : String(v))
 
 /** 数值列的格式：列上单独配置的格式与整张图不同时用列的（右轴增长率等），否则用整张图的 format / unit / scale */
 function columnFormat(enc: BiEncoding, col: string): Pick<BiEncoding, 'format' | 'unit' | 'scale'> {
-  const f: BiFormat | undefined = enc.columns?.find((c) => c.column === col)?.format
+  const f = valueFormat(enc.columns?.find((c) => c.column === col)?.format)
   return f && f !== enc.format ? { format: f } : enc
 }
 
@@ -352,7 +352,7 @@ export function buildChartModel(
 
   // 右轴：增长率等画成折线，有自己的格式（列语义里的 format，通常是百分比）
   const right = enc.series ? [] : rightAxisColumns(type, enc)
-  const rightFormat = enc.columns?.find((c) => c.column === right[0])?.format
+  const rightFormat = valueFormat(enc.columns?.find((c) => c.column === right[0])?.format)
   const isRight = (i: number) => right.includes(cols[i])
   const leftCount = series.length - right.length
 

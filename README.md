@@ -291,6 +291,10 @@ cd frontend && npm run lint:colors    # 检查是否有写死的颜色（主题�
 
 **看板模板「物料库存与齐套」**：定义在 `server/src/bi-templates/stock-kit.js`（12 条查询 + 8 张图表 + 看板 `stock_kit`，筛选只有隐藏的 `itemCode`；成品总览（物料组 `FINISHED_GROUP` = 100，按近 12 个月出库月数和够用天数分等级）左侧列表 → 右侧单个成品明细，共用子件单独一个页签），由 `server/scripts/install-bi-stock-kit.js` 安装：`npm run install-bi-stock-kit` 只试运行，加 `-- --install` 才写入，任何一条查询报错就不写；`--item=` 设试运行用的物料，`--force` 更新同名定义（沿用现有查询角色、看板首页设置）。默认仅管理员可见并显示在管理员首页。口径见该文件头部注释。多层 BOM（`item_supply_multi` / `bom_multi_lines`）：SQL 末尾注释 `-- @compute kit-summary|kit-lines` 声明取数后计算，由 `bi-exec.js` 读全明细后交给 `bi-compute.js` → `kit-explode.js`（逐层抵扣现有半成品、合并共用料、求最大可产量；有单测）。
 
+**看板模板「单品毛利走势」**：定义在 `server/src/bi-templates/item-margin.js`（9 条查询 + 16 张图表 + 看板 `item_margin`，页签「全部物料」/「单品明细」），由 `server/scripts/install-bi-item-margin.js` 安装：`npm run install-bi-item-margin` 只试运行（打印计价方法、负库存、各查询结果和对账），加 `-- --install` 才写入；`--item=` / `--month=` / `--months=` 设试运行条件，`--roles=` 设除管理员外的可见角色（不写 = 自动找名称为「管理层」的角色，没有则只有管理员可见），`--force` 更新同名定义。收入含交货未开票，成本取 SAP 过账的 `OINM.TransValue`，口径见文件头部注释。加权价来源（`item_cost_now` / `item_cost_lines` / `item_cost_sources`）用 `-- @compute cost-summary|cost-lines|cost-sources` → `cost-trace.js` 逐笔推算库存流水（有单测）；构成按「出库各来源同比例减少」推算，只支持移动平均计价的物料。
+
+表格列的两个通用设置（目前由模板或 JSON 模式配置）：`labelColumn` = 表头取第一行该列的值，值为空时不显示这一列（动态月份列）；`format: 'spark'` = 行内迷你走势（`SparkCell.tsx`，单元格值为逗号分隔的数字，空 = 没有数）。`selectFilter.tab` = 点行后切到该页签。格式 `price` = 单价，最多 4 位小数，不参与合计。
+
 **📌 对话结果收藏到看板**（仅管理员）：Agent 页结果卡片、AI 助手回答下方，凡本轮用 `run_sql` 临时查出的数，都显示「收藏到看板」。点击后**新标签页**打开「BI 看板管理」（对话页不动），弹窗展示原问题与 SQL →「AI 整理成查询」：保持口径，把写死的月份 / 日期 / 编码改成参数（如 GETDATE 推算的上月 → `@period`，`TOP 5` → `TOP (@top)` 默认 5），补名称、口径、列语义、示例问法（第一条用原问法），推荐 1~3 张图表 → 试运行与自我修正同 AI 起草 → 之后同样是确认查询 → 确认图表。SQL 经 `localStorage`（`bi_pending_pin`，10 分钟内有效，读到即清除）传给新标签页。接口 `POST /admin/bi/ai/draft-from-sql`（`{ sql, question }`）。
 
 **🔔 一句话设预警**（管理后台 →「预警与待办」→ 一句话设预警）：说「本月有客户销售额比上月下降超过 30%，每天 9 点提醒」→ AI 从查询库选命名查询（看语义层目录）、写判断条件 / 检查频率 / 去重列 / 冷却 / 卡片模板 → 服务端校验（参数、列、cron，错误交回 AI ≤3 轮）并**按当前数据试算**（现在会命中哪些行）→「采用」填进规则表单，人补推送对象（用户 / 角色 / 群 Webhook）后保存。规则存在 `alert_rules.bi_check_json`（与 `sql_template` 二选一，表单「数据来源」切换，可手改 JSON 并「按当前数据试算」），运行时由 `alert-engine` 执行命名查询并按条件确定性判断，不调 AI；去重、冷却、推送、日志沿用原有警报。
@@ -345,7 +349,7 @@ cd frontend && npm run lint:colors    # 检查是否有写死的颜色（主题�
 
 表格数据条：`encoding.barColumns`（单元格内画与数值成比例的横条，数字跟在条末端，负数用 danger 色）+ `barShared`（true = 各列同一比例，否则每列按本列最大绝对值，`utils/bi.ts` 的 `dataBarScale`）。
 
-`encoding` 还支持 `values`（多系列）、`series`（长表透视）、`compare`（KPI 对比列，显示环比）、`columns`（表格列：`{ column, label?, format?, unit?, scale? }`，单位显示在表头）、`format`（`number` / `money` / `percent` / `integer`）。筛选类型 `month`（月份）/ `year`（年份，近 10 年下拉，值如 `2026`）/ `date` / `select`（可 `multiple`，选项 `options` 或 `optionsQuery`）/ `string`；默认值可用 `$today` `$yesterday` `$thisMonth` `$lastMonth` `$monthStart` `$yearStart` `$thisYear` `$lastYear`（前端 `resolveDefaultToken` 与服务端 `bi-tokens.js` 同一清单）。查询参数名为 `year` 时「一键建成筛选」生成年份筛选，默认今年。
+`encoding` 还支持 `values`（多系列）、`series`（长表透视）、`compare`（KPI 对比列，显示环比）、`columns`（表格列：`{ column, label?, format?, unit?, scale? }`，单位显示在表头）、`format`（`number` / `money` / `price` / `percent` / `integer`）。筛选类型 `month`（月份）/ `year`（年份，近 10 年下拉，值如 `2026`）/ `date` / `select`（可 `multiple`，选项 `options` 或 `optionsQuery`）/ `string`；默认值可用 `$today` `$yesterday` `$thisMonth` `$lastMonth` `$monthStart` `$yearStart` `$thisYear` `$lastYear`（前端 `resolveDefaultToken` 与服务端 `bi-tokens.js` 同一清单）。查询参数名为 `year` 时「一键建成筛选」生成年份筛选，默认今年。
 
 **安全与缓存**：
 

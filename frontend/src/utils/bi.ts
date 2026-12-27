@@ -12,7 +12,9 @@ export const isChartType = (t: BiCardType): t is BiChartKind => (BI_CHART_TYPES 
 
 /** 类型的中文名（管理页列表、选择器用） */
 export const BI_TYPE_LABEL: Record<BiCardType, string> = { kpi: 'KPI', bar: '柱状', line: '折线', pie: '饼图', waterfall: '瀑布', sankey: '桑基', table: '表格' }
-export type BiFormat = 'number' | 'money' | 'percent' | 'integer'
+export type BiFormat = 'number' | 'money' | 'price' | 'percent' | 'integer'
+/** spark：行内迷你走势，只用于表格列，单元格值是逗号分隔的数字（空 = 没有数） */
+export type BiColumnFormat = BiFormat | 'spark'
 export type BiScalar = string | number | boolean | null
 /** 参数 / 筛选值：多选参数与多选筛选是一组值 */
 export type BiValue = BiScalar | (string | number)[]
@@ -20,7 +22,9 @@ export type BiValue = BiScalar | (string | number)[]
 export interface BiColumnDef {
   column: string
   label?: string
-  format?: BiFormat
+  /** 表头取自数据：第一行这一列的值（如动态月份）；为空时不显示本列 */
+  labelColumn?: string
+  format?: BiColumnFormat
   /** 表格：单位写在表头（如「收入（万元）」），百分比列不显示 */
   unit?: string
   /** 表格：显示时除以它（10000 = 按万显示） */
@@ -68,7 +72,7 @@ export interface BiEncoding {
   /** 表格：标题下方显示搜索框（只在已取回的行里找） */
   searchable?: boolean
   /** 表格：点一行 = 把该行 column 的值写进看板筛选 filter（选中联动其它卡片），代替点击浮层 / 下钻；看板没有这个筛选时不生效 */
-  selectFilter?: { filter: string; column: string }
+  selectFilter?: { filter: string; column: string; /** 选中后切到这个页签 */ tab?: string }
   /** 表格：按「列表」样式画（一行一条）；同时设了 selectFilter 时看板自动左右分栏：左边列表、右边其它卡片 */
   list?: BiListDef
   /** 合计：legend 写在图例上（每个系列一个合计）、header 显示在标题下方（饼图画在环中间）、row 表格底部合计行；不写 = 不显示。按全部行合计（不受 topN 截断） */
@@ -354,6 +358,7 @@ export function withColumnSemantics(enc: BiEncoding, semantics?: BiColumnSemanti
     const unit = c.unit || (measure ? sem.unit : undefined)
     const scale = c.scale || (measure ? sem.scale : undefined)
     if (label) def.label = label
+    if (c.labelColumn) def.labelColumn = c.labelColumn
     if (format) def.format = format
     if (unit) def.unit = unit
     if (scale && scale !== 1) def.scale = scale
@@ -413,8 +418,55 @@ export function toNumber(v: unknown): number | null {
 }
 
 /** 表格单元格 / 合计的数值格式：单位不进单元格，写在表头（见 columnHeader） */
+/** 数值格式：迷你走势不是数值格式，当作没有 */
+export const valueFormat = (f?: BiColumnFormat): BiFormat | undefined => (f === 'spark' ? undefined : f)
+
 export function cellFormat(c: BiColumnDef): Pick<BiEncoding, 'format' | 'scale'> {
-  return { format: c.format, scale: c.scale }
+  return { format: valueFormat(c.format), scale: c.scale }
+}
+
+/** 表头取自数据的列：用第一行 labelColumn 的值作列名，值为空的列去掉（如只看 6 个月时的后 6 列） */
+export function resolveColumnLabels(columns: BiColumnDef[], rows: Record<string, unknown>[]): BiColumnDef[] {
+  if (!columns.some((c) => c.labelColumn) || rows.length === 0) return columns
+  const out: BiColumnDef[] = []
+  for (const c of columns) {
+    if (!c.labelColumn) out.push(c)
+    else if (rows[0][c.labelColumn] != null && rows[0][c.labelColumn] !== '') out.push({ ...c, label: String(rows[0][c.labelColumn]) })
+  }
+  return out
+}
+
+/** 迷你走势的数值：「1.5,,3」→ [1.5, null, 3] */
+export function parseSpark(v: unknown): (number | null)[] {
+  return v == null || v === '' ? [] : String(v).split(',').map((s) => toNumber(s.trim()))
+}
+
+/**
+ * 迷你走势的坐标（每行自己的刻度）：幅度至少取数值的 20%，小波动画出来就是平缓的线，不会放大成大起大落。
+ * 返回按空值断开的线段；没有数返回空数组。
+ */
+export function sparkSegments(vals: (number | null)[], w: number, h: number, pad = 3): { x: number; y: number }[][] {
+  const got = vals.filter((v): v is number => v != null)
+  if (got.length === 0) return []
+  const min = Math.min(...got)
+  const max = Math.max(...got)
+  const range = Math.max(max - min, Math.max(Math.abs(min), Math.abs(max)) * 0.2)
+  const lo = (min + max) / 2 - range / 2
+  const out: { x: number; y: number }[][] = []
+  let cur: { x: number; y: number }[] = []
+  vals.forEach((v, i) => {
+    if (v == null) {
+      if (cur.length) out.push(cur)
+      cur = []
+      return
+    }
+    cur.push({
+      x: vals.length > 1 ? pad + (i * (w - pad * 2)) / (vals.length - 1) : w / 2,
+      y: range > 0 ? h - pad - ((v - lo) / range) * (h - pad * 2) : h / 2,
+    })
+  })
+  if (cur.length) out.push(cur)
+  return out
 }
 
 /** 表头文字：有单位时加「（万元）」，百分比列不加 */
@@ -438,6 +490,9 @@ export function formatValue(
       break
     case 'integer':
       s = Math.round(scaled).toLocaleString('zh-CN')
+      break
+    case 'price':
+      s = scaled.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 4 })
       break
     case 'money':
       s = scaled.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })

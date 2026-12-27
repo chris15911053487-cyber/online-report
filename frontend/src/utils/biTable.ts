@@ -13,7 +13,7 @@ export interface SortKey {
 /** 单元格的显示文字（搜索、复制都按它，和用户看到的一致） */
 export function cellText(v: unknown, col: Pick<BiColumnDef, 'format'>): string {
   if (v == null) return ''
-  if (col.format) return formatValue(v, { format: col.format })
+  if (col.format && col.format !== 'spark') return formatValue(v, { format: col.format })
   return String(v)
 }
 
@@ -81,16 +81,16 @@ export function filterRows(rows: BiRow[], cols: BiColumnDef[], search: string, c
 }
 
 /**
- * 可合计的列：列语义为度量（measure）且不是百分比；没登记语义的列，全部非空值都是数字才算。
+ * 可合计的列：列语义为度量（measure）且不是百分比 / 单价；没登记语义的列，全部非空值都是数字才算。
  * 维度 / 时间 / 属性列（编码、年份、单号）不合计。
  */
 export function summableColumns(cols: BiColumnDef[], rows: BiRow[], semantics: BiColumnSemantic[] = []): string[] {
   const sem = new Map(semantics.map((s) => [s.column, s]))
   return cols
     .filter((c) => {
-      if (c.format === 'percent') return false
+      if (c.format === 'percent' || c.format === 'price' || c.format === 'spark') return false
       const s = sem.get(c.column)
-      if (s) return s.role === 'measure' && s.format !== 'percent'
+      if (s) return s.role === 'measure' && s.format !== 'percent' && s.format !== 'price'
       let seen = false
       for (const r of rows) {
         const v = r[c.column]

@@ -228,6 +228,7 @@ export const COLUMN_ROLE_LABEL: Record<BiColumnRole, string> = {
 export const FORMAT_LABEL: Record<BiFormat, string> = {
   number: '数值',
   money: '金额',
+  price: '单价（4 位小数）',
   percent: '百分比',
   integer: '整数',
 }
@@ -609,7 +610,7 @@ function encodingColumns(enc: BiEncoding): string[] {
   if (enc.selectFilter?.column) cols.push(enc.selectFilter.column)
   if (enc.list) for (const c of [enc.list.title, enc.list.subtitle, enc.list.level, ...(enc.list.metrics || []).flatMap((m) => [m.column, m.unitColumn])]) if (c) cols.push(c)
   for (const v of enc.sumColumns || []) cols.push(v)
-  for (const c of enc.columns || []) cols.push(c.column)
+  for (const c of enc.columns || []) cols.push(c.column, ...(c.labelColumn ? [c.labelColumn] : []))
   return cols
 }
 

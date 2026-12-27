@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import {
   changeRatio,
+  parseSpark,
+  resolveColumnLabels,
+  sparkSegments,
   dataBarScale,
   fillPlaceholders,
   filterDisplayText,
@@ -163,5 +166,25 @@ describe('dataBarScale', () => {
   })
   it('全空的列为 0', () => {
     expect(dataBarScale([{ a: null }], ['a'])).toEqual({ a: 0 })
+  })
+})
+
+describe('动态表头与迷你走势', () => {
+  it('表头取自第一行，值为空的列去掉', () => {
+    const cols = [{ column: 'A' }, { column: 'M1', labelColumn: 'L1' }, { column: 'M2', labelColumn: 'L2' }]
+    expect(resolveColumnLabels(cols, [{ L1: '2026-07', L2: null }])).toEqual([{ column: 'A' }, { column: 'M1', labelColumn: 'L1', label: '2026-07' }])
+    expect(resolveColumnLabels(cols, [])).toBe(cols)
+  })
+  it('空值断开线段；小波动不放大', () => {
+    expect(parseSpark('1.5,,3')).toEqual([1.5, null, 3])
+    expect(parseSpark(null)).toEqual([])
+    expect(sparkSegments([1, null, 3, 4], 90, 20).map((s) => s.length)).toEqual([1, 2])
+    const [s] = sparkSegments([100, 101], 90, 20)
+    expect(Math.abs(s[0].y - s[1].y)).toBeLessThan(1)
+    expect(sparkSegments([null], 90, 20)).toEqual([])
+  })
+  it('单价最多 4 位小数', () => {
+    expect(formatValue(0.01234, { format: 'price' })).toBe('0.0123')
+    expect(formatValue(12, { format: 'price' })).toBe('12.00')
   })
 })

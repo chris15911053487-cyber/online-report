@@ -5,6 +5,7 @@
 import { useMemo, useState } from 'react'
 import { ArrowDown, ArrowUp, Filter, Search, X } from 'lucide-react'
 import { cellFormat, columnHeader, formatValue, toNumber, type BiColumnDef, type BiColumnSemantic, type BiEncoding, type BiTrend } from '../../utils/bi'
+import SparkCell from './SparkCell'
 import { columnLabel, sameRow, type BiRow } from '../../utils/biOption'
 import { filterRows, sortRows, sumColumns, summableColumns, toggleSort, type SortKey } from '../../utils/biTable'
 
@@ -41,7 +42,7 @@ export default function DetailTable({ rows, columns, encoding, semantics, onRow,
   const totals = useMemo(() => sumColumns(visible, sumCols), [visible, sumCols])
   const delta = new Set(encoding.deltaColumns || [])
   // 数值列（有格式或可合计）表头右对齐，与数字对齐
-  const numCols = new Set([...sumCols, ...columns.filter((c) => c.format).map((c) => c.column)])
+  const numCols = new Set([...sumCols, ...columns.filter((c) => c.format && c.format !== 'spark').map((c) => c.column)])
   const label = (c: BiColumnDef) => c.label || columnLabel(encoding, c.column)
   const filtered = visible.length !== rows.length
   const activeColFilters = Object.values(colFilters).filter((v) => v.trim()).length
@@ -156,6 +157,13 @@ export default function DetailTable({ rows, columns, encoding, semantics, onRow,
                 >
                   {columns.map((c, i) => {
                     const v = r[c.column]
+                    if (c.format === 'spark') {
+                      return (
+                        <td key={c.column} className={`border-b border-line px-2.5 py-1 ${rowBg}`}>
+                          <SparkCell value={v} />
+                        </td>
+                      )
+                    }
                     const n = delta.has(c.column) ? toNumber(v) : null
                     const num = c.format != null || isNum(v)
                     const base = `border-b border-line px-2.5 py-1.5 whitespace-nowrap ${rowBg} ${onRow ? 'group-hover:bg-primary-soft' : ''} ${i === 0 ? sticky0 : ''}`

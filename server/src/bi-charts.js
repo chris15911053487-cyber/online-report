@@ -16,7 +16,9 @@ const COLUMN_RE = /^[^\s[\]"'`;]{1,128}$/;
 const CARD_TYPES = new Set(['kpi', 'bar', 'line', 'pie', 'waterfall', 'sankey', 'table']);
 /** 有维度 + 数值列的图表类型 */
 const CHART_TYPES = new Set(['bar', 'line', 'pie', 'waterfall', 'sankey']);
-const FORMATS = new Set(['number', 'money', 'percent', 'integer']);
+const FORMATS = new Set(['number', 'money', 'price', 'percent', 'integer']);
+/** 只用于表格列：行内迷你走势，单元格值是逗号分隔的数字（空 = 没有数） */
+const COLUMN_FORMATS = new Set([...FORMATS, 'spark']);
 const MAX_DRILL = 5;
 
 function sqlErrorNumber(err) {
@@ -208,9 +210,13 @@ function normalizeEncoding(input, type, where) {
       if (isPlainObject(c0)) {
         if (c0.label) item.label = str(c0.label, 64);
         if (c0.format) {
-          if (!FORMATS.has(c0.format)) return fail(`${where} 列「${c.value}」format 不支持`);
+          if (!COLUMN_FORMATS.has(c0.format)) return fail(`${where} 列「${c.value}」format 不支持`);
           item.format = c0.format;
         }
+        // 表头取自数据：第一行 labelColumn 列的值（如动态月份）；为空时不显示这一列
+        const lc = column(c0.labelColumn, where, 'columns.labelColumn');
+        if (!lc.ok) return lc;
+        if (lc.value) item.labelColumn = lc.value;
         if (c0.unit) item.unit = str(c0.unit, 16);
         if (c0.scale != null && c0.scale !== '') {
           const n = Number(c0.scale);
@@ -274,7 +280,9 @@ function normalizeEncoding(input, type, where) {
     const c = column(e.selectFilter.column, where, 'selectFilter');
     if (!c.ok) return c;
     if (!c.value) return fail(`${where} 点行联动须选择取值列`);
-    out.selectFilter = { filter, column: c.value };
+    // tab：选中后切到这个页签（明细卡片放在另一个页签时用）
+    const tab = str(e.selectFilter.tab, 32);
+    out.selectFilter = { filter, column: c.value, ...(tab ? { tab } : {}) };
   }
   // 合计：legend 图例上 / header 标题下方（饼图环中间）/ row 表格合计行；不显示合计时不留合计列
   if (e.sumMode != null && e.sumMode !== '' && e.sumMode !== 'none') out.sumMode = String(e.sumMode);
@@ -433,7 +441,7 @@ function encodingColumns(enc) {
   for (const v of enc.sumColumns || []) cols.push(v);
   if (enc.selectFilter) cols.push(enc.selectFilter.column);
   if (enc.list) cols.push(...[enc.list.title, enc.list.subtitle, enc.list.level, ...(enc.list.metrics || []).flatMap((m) => [m.column, m.unitColumn])].filter(Boolean));
-  for (const c of enc.columns || []) cols.push(c.column);
+  for (const c of enc.columns || []) cols.push(c.column, ...(c.labelColumn ? [c.labelColumn] : []));
   return cols;
 }
 

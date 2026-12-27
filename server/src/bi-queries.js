@@ -22,7 +22,7 @@ const MAX_DIMENSIONS = 30;
 const MAX_COLUMNS = 100;
 const MAX_SAMPLE_QUESTIONS = 10;
 const COLUMN_ROLES = new Set(['dimension', 'measure', 'time', 'attr']);
-const FORMATS = new Set(['number', 'money', 'percent', 'integer']);
+const FORMATS = new Set(['number', 'money', 'price', 'percent', 'integer']);
 const MAX_SQL_CHARS = 100000;
 const MAX_CACHE_SECS = 86400;
 

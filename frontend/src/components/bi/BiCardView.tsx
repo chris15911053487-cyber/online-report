@@ -9,12 +9,13 @@
 import { useEffect, useMemo, useState } from 'react'
 import { ChevronLeft, ChevronRight, Info, Maximize2, Minimize2, RotateCw, Search } from 'lucide-react'
 import { usePageFullscreen } from '../../hooks/usePageFullscreen'
-import { BI_CARD_HEIGHT, cellFormat, changeRatio, columnHeader, dataBarScale, fillPlaceholders, formatValue, isChartType, toNumber, withColumnSemantics, type BiCard, type BiColumnDef, type BiColumnSemantic, type BiFilterValues, type BiQueryMeta, type BiTrend, hhmm } from '../../utils/bi'
+import { BI_CARD_HEIGHT, cellFormat, changeRatio, columnHeader, dataBarScale, fillPlaceholders, formatValue, isChartType, toNumber, withColumnSemantics, type BiCard, type BiColumnDef, type BiColumnSemantic, type BiFilterValues, type BiQueryMeta, type BiTrend, hhmm, resolveColumnLabels } from '../../utils/bi'
 import { filterRows, summableColumns, sumColumns } from '../../utils/biTable'
 import { buildChartModel, columnLabel, highlightPoint, sameRow, type BiRow } from '../../utils/biOption'
 import { canDrillFrom, levelView, nextDrillLabel, nextOpensInPanel, popDrillTo, pushDrill, rootStack, type DrillFrame } from '../../utils/biDrill'
 import type { BiPick } from '../../utils/biContext'
 import BiChart from './BiChart'
+import SparkCell from './SparkCell'
 import BiListView, { type BiSelection } from './BiListView'
 import { useBiQuery } from './useBiQuery'
 
@@ -137,8 +138,8 @@ export default function BiCardView({ card, filters, queries, filterText, onPick,
   const resultColumns = data?.columns
   const encoding = useMemo(() => {
     const enc = withColumnSemantics(view.encoding, semantics, resultColumns)
-    return enc.columns ? { ...enc, columns: enc.columns.map((c) => (c.label ? { ...c, label: fillPlaceholders(c.label, vars) } : c)) } : enc
-  }, [view.encoding, semantics, resultColumns, vars])
+    return enc.columns ? { ...enc, columns: resolveColumnLabels(enc.columns, rows).map((c) => (c.label ? { ...c, label: fillPlaceholders(c.label, vars) } : c)) } : enc
+  }, [view.encoding, semantics, resultColumns, rows, vars])
   const chart = useMemo(
     () =>
       isChartType(view.type)
@@ -447,10 +448,12 @@ function TableBody({
   const delta = new Set(encoding.deltaColumns || [])
   const barCols = (encoding.barColumns || []).filter((c) => cols.some((x) => x.column === c))
   const barMax = dataBarScale(rows, barCols, encoding.barShared)
+  // 迷你走势各点的名称：与表头取自数据的列（月份）一一对应
+  const sparkNames = cols.filter((c) => c.labelColumn).map((c) => c.label || c.column)
   const isNum = (v: unknown) => typeof v === 'number' || (typeof v === 'string' && v.trim() !== '' && Number.isFinite(Number(v)))
   // 表头与单元格同向对齐：数字列靠右（数据条列的条从左画起，表头仍靠左）
   const numeric = new Set(
-    cols.filter((c) => !(c.column in barMax) && (c.format != null || isNum(allRows.find((r) => r[c.column] != null && r[c.column] !== '')?.[c.column]))).map((c) => c.column),
+    cols.filter((c) => c.format !== 'spark' && !(c.column in barMax) && (c.format != null || isNum(allRows.find((r) => r[c.column] != null && r[c.column] !== '')?.[c.column]))).map((c) => c.column),
   )
   const table = (
     <div className="overflow-auto border border-line rounded-lg min-h-0" style={{ maxHeight }}>
@@ -482,6 +485,13 @@ function TableBody({
             >
               {cols.map((c) => {
                 const v = r[c.column]
+                if (c.format === 'spark') {
+                  return (
+                    <td key={c.column} className="px-2.5 py-1 whitespace-nowrap">
+                      <SparkCell value={v} names={sparkNames} />
+                    </td>
+                  )
+                }
                 const num = c.format != null || isNum(v)
                 if (c.column in barMax) {
                   const b = toNumber(v)

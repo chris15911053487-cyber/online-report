@@ -11,6 +11,7 @@ const MAX_CELL_TEXT = 32767; // Excel 单元格上限
 
 const NUM_FMT = {
   money: '#,##0.00',
+  price: '#,##0.00##',
   integer: '#,##0',
   percent: '0.0%',
   number: '#,##0.##',
