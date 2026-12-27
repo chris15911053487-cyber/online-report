@@ -14,6 +14,7 @@ const NUM_FMT = {
   price: '#,##0.00##',
   integer: '#,##0',
   percent: '0.0%',
+  points: '0.00', // 已经是百分数的数值（40.12 = 40.12%）
   number: '#,##0.##',
 };
 
@@ -30,7 +31,7 @@ class BiExportError extends Error {
 }
 
 /** 校验并规范化请求体：{ title, columns: [{ column, label?, format? }], rows: [{...}] } */
-function normalizeExportInput(body) {
+function normalizeExportInput(body, opts = {}) {
   const b = body && typeof body === 'object' ? body : {};
   const title = String(b.title || '明细').trim().slice(0, 80) || '明细';
   if (!Array.isArray(b.columns) || b.columns.length === 0) throw new BiExportError('缺少列');
@@ -42,7 +43,7 @@ function normalizeExportInput(body) {
     return { column, label: String(c?.label || column).slice(0, 128), format };
   });
   if (!Array.isArray(b.rows)) throw new BiExportError('缺少数据行');
-  const limit = maxRows();
+  const limit = opts.maxRows || maxRows();
   if (b.rows.length > limit) throw new BiExportError(`一次最多导出 ${limit} 行`);
   const rows = b.rows.map((r) => (r && typeof r === 'object' && !Array.isArray(r) ? r : {}));
   return { title, columns, rows };

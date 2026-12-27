@@ -64,7 +64,7 @@ function eventsCte(byItem) {
   WHERE L.BaseType = 13 AND H.CANCELED = 'N'
   GROUP BY L.BaseEntry, L.BaseLine
 ), Raw AS (
-  SELECT N'应收发票' AS DocType, 1 AS Invoiced, H.DocNum, H.DocDate, L.ItemCode, H.CardName, I.InvntItem, ${stockQty('L')} AS Qty, ${netAmt('H', 'L')} AS Rev,
+  SELECT N'应收发票' AS DocType, 1 AS Invoiced, H.DocNum, H.DocDate, L.ItemCode, H.CardCode, H.CardName, I.InvntItem, ${stockQty('L')} AS Qty, ${netAmt('H', 'L')} AS Rev,
     CASE WHEN I.InvntItem = 'Y' THEN CASE WHEN L.BaseType = 15 THEN ${stockQty('L')} * D.UnitCost WHEN H.isIns = 'Y' THEN ${stockQty('L')} * R.UnitCost ELSE -S.Val END END AS Cost
   FROM OINV H INNER JOIN INV1 L ON L.DocEntry = H.DocEntry
   LEFT JOIN OITM I ON I.ItemCode = L.ItemCode
@@ -73,7 +73,7 @@ function eventsCte(byItem) {
   LEFT JOIN RsvCst R ON R.BaseEntry = L.DocEntry AND R.BaseLine = L.LineNum
   WHERE H.CANCELED = 'N' AND ${inWindow('H.DocDate')}${item('L')}
   UNION ALL
-  SELECT N'应收贷项', 1, H.DocNum, H.DocDate, L.ItemCode, H.CardName, CASE WHEN L.BaseType = 16 OR S.Val IS NOT NULL THEN I.InvntItem END,
+  SELECT N'应收贷项', 1, H.DocNum, H.DocDate, L.ItemCode, H.CardCode, H.CardName, CASE WHEN L.BaseType = 16 OR S.Val IS NOT NULL THEN I.InvntItem END,
     CASE WHEN L.BaseType = 16 OR S.Val IS NOT NULL THEN -${stockQty('L')} ELSE 0 END, -${netAmt('H', 'L')},
     CASE WHEN L.BaseType = 16 THEN -${stockQty('L')} * D.UnitCost ELSE -S.Val END
   FROM ORIN H INNER JOIN RIN1 L ON L.DocEntry = H.DocEntry
@@ -82,7 +82,7 @@ function eventsCte(byItem) {
   LEFT JOIN Cst S ON S.TransType = 14 AND S.DocEntry = L.DocEntry AND S.LineNum = L.LineNum AND S.ItemCode = L.ItemCode
   WHERE H.CANCELED = 'N' AND ${inWindow('H.DocDate')}${item('L')}
   UNION ALL
-  SELECT N'交货未开票', 0, H.DocNum, H.DocDate, L.ItemCode, H.CardName, I.InvntItem, O.OpenQty,
+  SELECT N'交货未开票', 0, H.DocNum, H.DocDate, L.ItemCode, H.CardCode, H.CardName, I.InvntItem, O.OpenQty,
     CASE WHEN L.LineStatus = 'C' AND O.OpenQty > 0 THEN 0 ELSE O.OpenQty * ${netAmt('H', 'L')} / NULLIF(${stockQty('L')}, 0) END, O.OpenQty * D.UnitCost
   FROM ODLN H INNER JOIN DLN1 L ON L.DocEntry = H.DocEntry
   INNER JOIN OITM I ON I.ItemCode = L.ItemCode AND I.InvntItem = 'Y'
@@ -92,7 +92,7 @@ function eventsCte(byItem) {
   CROSS APPLY (SELECT ${stockQty('L')} - ISNULL(V.Qty, 0) - ISNULL(T.Qty, 0) AS OpenQty) O
   WHERE H.CANCELED = 'N' AND ISNULL(L.BaseType, -1) <> 13 AND ABS(O.OpenQty) > 0.000001 AND ${inWindow('H.DocDate')}${item('L')}
   UNION ALL
-  SELECT N'退货未贷项', 0, H.DocNum, H.DocDate, L.ItemCode, H.CardName, I.InvntItem, -O.OpenQty, -O.OpenQty * ${netAmt('H', 'L')} / NULLIF(${stockQty('L')}, 0), -O.OpenQty * D.UnitCost
+  SELECT N'退货未贷项', 0, H.DocNum, H.DocDate, L.ItemCode, H.CardCode, H.CardName, I.InvntItem, -O.OpenQty, -O.OpenQty * ${netAmt('H', 'L')} / NULLIF(${stockQty('L')}, 0), -O.OpenQty * D.UnitCost
   FROM ORDN H INNER JOIN RDN1 L ON L.DocEntry = H.DocEntry
   INNER JOIN OITM I ON I.ItemCode = L.ItemCode AND I.InvntItem = 'Y'
   LEFT JOIN RdnCrd V ON V.BaseEntry = L.DocEntry AND V.BaseLine = L.LineNum
@@ -100,7 +100,7 @@ function eventsCte(byItem) {
   CROSS APPLY (SELECT ${stockQty('L')} - ISNULL(V.Qty, 0) AS OpenQty) O
   WHERE H.CANCELED = 'N' AND ISNULL(L.BaseType, -1) <> 15 AND ABS(O.OpenQty) > 0.000001 AND ${inWindow('H.DocDate')}${item('L')}
 ), Ev AS (
-  SELECT R.DocType, R.Invoiced, R.DocNum, R.DocDate, ISNULL(R.ItemCode, ${NO_ITEM}) AS ItemCode, R.CardName,
+  SELECT R.DocType, R.Invoiced, R.DocNum, R.DocDate, ISNULL(R.ItemCode, ${NO_ITEM}) AS ItemCode, R.CardCode, R.CardName,
     CAST(ISNULL(R.Qty, 0) AS DECIMAL(28, 6)) AS Qty, CAST(ISNULL(R.Rev, 0) AS DECIMAL(28, 6)) AS Rev, CAST(ISNULL(R.Cost, 0) AS DECIMAL(28, 6)) AS Cost,
     CASE WHEN R.InvntItem = 'Y' AND R.Qty <> 0 AND ISNULL(R.Cost, 0) = 0 THEN 1 ELSE 0 END AS NoCost
   FROM Raw R
@@ -155,8 +155,7 @@ const flowSql = (compute) => `WITH F AS (
 )
 SELECT X.TransType, X.DocDate, X.DocNum, X.Party, X.WorkOrder, X.InQty, X.OutQty, X.TransValue, I.EvalSystem, I.AvgPrice AS SapAvg
 FROM X INNER JOIN OITM I ON I.ItemCode = @itemCode
-ORDER BY X.TransNum
--- @compute ${compute}`;
+ORDER BY X.TransNum${compute ? `\n-- @compute ${compute}` : ''}`;
 const FLOW_NOTE = '按库存流水逐笔推算，全部仓库合并，不含仓库间调拨；加权价 = 结存金额 ÷ 结存数量。';
 
 const queries = [
@@ -333,4 +332,5 @@ function buildDashboard() {
   };
 }
 
-module.exports = { queries, charts, buildDashboard };
+// 独立页面「单品毛利分析」（src/item-margin.js）共用同一套取数，保证两边口径一致
+module.exports = { queries, charts, buildDashboard, eventsCte, flowSql, FIRST, NEXT, NO_ITEM, P_END, P_ITEM };

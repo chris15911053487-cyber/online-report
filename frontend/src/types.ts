@@ -175,6 +175,7 @@ export type ViewName =
   | 'pro-sign-receive'
   | 'pro-sign-order-detail'
   | 'work-registration'
+  | 'item-margin'
   | 'scheduled-reports'
   | 'alert-push'
   | 'admin'

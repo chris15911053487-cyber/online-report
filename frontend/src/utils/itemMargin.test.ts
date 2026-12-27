@@ -1,0 +1,78 @@
+import { describe, expect, it } from 'vitest'
+import { buildMargin, changeOf, defaultPicks, formatMetric, lineOption, metricValue, niceTicks, sparkOf, sumAggs, togglePick, warnText, type Picks } from './itemMargin'
+
+const res = {
+  months: ['2026-10', '2026-11', '2026-12'],
+  items: [
+    { code: 'A', name: '甲', group: '成品', uom: '个', cells: [[0, 10, 100, 60, 0, 0, 0], [2, 10, 120, 90, 20, 1, 0]] },
+    { code: 'B', name: '乙', group: '成品', uom: '个', cells: [[0, 5, 50, 250, 0, 0, 1]] },
+    { code: '(无物料编码)', name: '服务 / 费用类', group: '', uom: '', cells: [[0, 0, 9999, 0, 0, 0, 0]] },
+  ],
+}
+
+describe('汇总', () => {
+  const d = buildMargin(res)
+  it('按毛利从高到低，合计 = 各月相加，没销售的月份为空', () => {
+    expect(d.items.map((x) => x.code)).toEqual(['(无物料编码)', 'A', 'B'])
+    const a = d.items[1]
+    expect(a.tot).toEqual({ qty: 20, rev: 220, cost: 150, accRev: 20, noCost: 1, noPrice: 0 })
+    expect(a.m[1]).toBeNull()
+    expect(d.empty).toEqual(['2026-11'])
+    expect(d.all.tot.rev).toBe(10269)
+  })
+  it('毛利率按合计算，不是各月平均；单价除以数量', () => {
+    const t = d.items[1].tot
+    expect(metricValue(t, '毛利率 %')).toBe(31.82)
+    expect(metricValue(t, '单位售价')).toBe(11)
+    expect(metricValue(t, '单位成本')).toBe(7.5)
+    expect(metricValue(d.items[0].tot, '单位售价')).toBeNull()
+    expect(metricValue(null, '毛利')).toBeNull()
+    expect(sumAggs([null, null])).toBeNull()
+  })
+  it('末月较首月、提示、格式', () => {
+    expect(changeOf([null, 10, null, 12.5])).toBe(2.5)
+    expect(changeOf([null, 10])).toBeNull()
+    expect(warnText(d.items[1].tot)).toBe('缺成本 1 行')
+    expect(formatMetric(1234.5, '收入')).toBe('1,234.50')
+    expect(formatMetric(27.26214, '单位成本')).toBe('27.2621')
+    expect(formatMetric(40.1, '毛利率 %')).toBe('40.10%')
+    expect(formatMetric(null, '收入')).toBe('—')
+  })
+})
+
+describe('对比勾选', () => {
+  const d = buildMargin(res)
+  it('默认取毛利绝对值最大的，不含无物料编码；沿用上次的颜色', () => {
+    expect(defaultPicks(d, [])).toEqual([['B', 0], ['A', 1]])
+    expect(defaultPicks(d, [['A', 3], ['没有了', 0]])).toEqual([['A', 3]])
+  })
+  it('去掉后空出的颜色给下一个；最多 6 个', () => {
+    const p: Picks = [['A', 0], ['B', 1], ['C', 2]]
+    expect(togglePick(p, 'B')).toEqual([['A', 0], ['C', 2]])
+    expect(togglePick([['A', 0], ['C', 2]], 'D')).toEqual([['A', 0], ['C', 2], ['D', 1]])
+    expect(togglePick(['A', 'B', 'C', 'D', 'E', 'F'].map((c, i) => [c, i]), 'G')).toBeNull()
+  })
+})
+
+describe('图', () => {
+  it('刻度整齐并包住数据', () => {
+    expect(niceTicks(0, 97)).toEqual([0, 25, 50, 75, 100])
+    expect(niceTicks(5, 5).length).toBeGreaterThan(1)
+    const t = niceTicks(-3, 12)
+    expect(t[0]).toBeLessThanOrEqual(-3)
+    expect(t).toContain(0)
+  })
+  it('金额从 0 起，单价不从 0 起；线尾名称错开；没有数返回空', () => {
+    const series = [0, 1].map((slot) => ({ name: `n${slot}`, label: `l${slot}`, slot, vals: [100, 101 + slot * 0.01] }))
+    const o = { months: ['2026-11', '2026-12'], series, height: 220, endLabels: true }
+    expect((lineOption({ ...o, metric: '收入' }) as { yAxis: { min: number } }).yAxis.min).toBe(0)
+    const u = lineOption({ ...o, metric: '单位成本' }) as { yAxis: { min: number }; series: { endLabel: { offset: number[] } }[] }
+    expect(u.yAxis.min).toBeGreaterThan(90)
+    expect(Math.abs(u.series[0].endLabel.offset[1] - u.series[1].endLabel.offset[1])).toBeGreaterThan(10)
+    expect(lineOption({ ...o, metric: '收入', series: [{ name: 'x', label: 'x', slot: 0, vals: [null, null] }] })).toBeNull()
+  })
+  it('迷你走势：百分比至少按 10 个百分点画，小波动是平缓的线', () => {
+    const ys = sparkOf([40, 41], '毛利率 %', 92, 20)[0].map((p) => p.y)
+    expect(Math.abs(ys[0] - ys[1])).toBeCloseTo(1.2)
+  })
+})

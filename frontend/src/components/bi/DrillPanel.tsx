@@ -13,7 +13,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronLeft, ChevronRight, Columns2, Copy, Download, ExternalLink, Loader2, PanelRight, RotateCw, Sparkles, X } from 'lucide-react'
 import { useStore } from '../../store'
-import { apiUrl, authHeaders } from '../../utils/api'
+import { postDownload } from '../../utils/download'
 import { fillPlaceholders, isChartType, withColumnSemantics, type BiColumnDef, type BiFilter, type BiFilterValues, type BiQueryMeta } from '../../utils/bi'
 import { buildChartModel, columnLabel, type BiRow } from '../../utils/biOption'
 import { canDrillFrom, levelView, nextDrillLabel, popDrillTo, pushDrill, type DrillFrame, type DrillPanelState } from '../../utils/biDrill'
@@ -53,27 +53,8 @@ interface Props {
   onOpenTab?: (stack: DrillFrame[]) => void
 }
 
-async function exportExcel(queryKey: string, title: string, columns: BiColumnDef[], rows: BiRow[], label: (c: BiColumnDef) => string) {
-  const res = await fetch(apiUrl('/bi/export'), {
-    method: 'POST',
-    headers: authHeaders(),
-    body: JSON.stringify({ queryKey, title, columns: columns.map((c) => ({ column: c.column, label: label(c), format: c.format })), rows }),
-  })
-  if (!res.ok) {
-    const data = await res.json().catch(() => ({}))
-    throw new Error(data.error || `导出失败 (${res.status})`)
-  }
-  const blob = await res.blob()
-  const url = URL.createObjectURL(blob)
-  const a = document.createElement('a')
-  a.href = url
-  const m = (res.headers.get('Content-Disposition') || '').match(/filename\*=UTF-8''(.+)/)
-  a.download = m ? decodeURIComponent(m[1]) : `${title}.xlsx`
-  document.body.appendChild(a)
-  a.click()
-  document.body.removeChild(a)
-  URL.revokeObjectURL(url)
-}
+const exportExcel = (queryKey: string, title: string, columns: BiColumnDef[], rows: BiRow[], label: (c: BiColumnDef) => string) =>
+  postDownload('/bi/export', { queryKey, title, columns: columns.map((c) => ({ column: c.column, label: label(c), format: c.format })), rows }, `${title}.xlsx`)
 
 const hhmm = (iso?: string) => {
   if (!iso) return ''

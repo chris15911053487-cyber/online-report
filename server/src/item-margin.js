@@ -1,0 +1,194 @@
+/**
+ * 工作台菜单「单品毛利分析」的取数（路由 routes/item-margin.js，前端 views/ItemMarginView.tsx）。
+ *
+ * 收入 / 成本口径与看板模板「单品毛利走势」共用同一段 SQL（bi-templates/item-margin.js 的 eventsCte），
+ * 加权价来源共用 cost-trace.js。这里返回「物料 × 月份」的全部明细，合计、毛利率、单价都由页面汇总。
+ */
+const { sql } = require('./db');
+const { BiParamError, resolveParams } = require('./bi-params');
+const { eventsCte, flowSql, FIRST, NO_ITEM, P_END, P_ITEM } = require('./bi-templates/item-margin');
+const cost = require('./cost-trace');
+
+const MAX_MONTHS = 36;
+const MAX_TOKENS = 50;
+/** 物料 × 月份、单据行、库存流水的行数上限（防止条件过宽拖垮页面） */
+const MAX_CELLS = 100000;
+const MAX_LINES = 5000;
+const MAX_FLOW = 20000;
+
+const P_SPAN = { name: 'months', type: 'number', label: '连续月数', required: true, default: 6, min: 1, max: MAX_MONTHS };
+const BASIS = ['all', 'invoiced'];
+
+/** 「开头匹配，多个用逗号；= 开头精确匹配」 */
+function parseTokens(text, label) {
+  const out = [...new Set(String(text ?? '').split(/[,，;；\n]+/).map((t) => t.trim()).filter(Boolean))];
+  if (out.length > MAX_TOKENS) throw new BiParamError(`「${label}」一次最多填 ${MAX_TOKENS} 个`);
+  return out
+    .map((t) => (t.startsWith('=') ? { exact: true, value: t.slice(1).trim() } : { exact: false, value: t }))
+    .filter((t) => t.value)
+    .map((t) => ({ ...t, value: t.value.slice(0, 100) }));
+}
+
+const escapeLike = (s) => s.replace(/[~%_[]/g, (c) => `~${c}`);
+
+function parseCodes(list, label) {
+  const raw = Array.isArray(list) ? list : list == null || list === '' ? [] : [list];
+  if (raw.length > MAX_TOKENS) throw new BiParamError(`「${label}」一次最多选 ${MAX_TOKENS} 个`);
+  return raw.map((v) => {
+    const n = v === '' || v == null ? NaN : Number(v);
+    if (!Number.isInteger(n) || Math.abs(n) > 32767) throw new BiParamError(`「${label}」不正确`);
+    return n;
+  });
+}
+
+/** 请求体 → 规范化条件 */
+function parseInput(body, { needItem = false } = {}) {
+  const b = body && typeof body === 'object' ? body : {};
+  const defs = needItem ? [P_END, P_SPAN, P_ITEM] : [P_END, P_SPAN];
+  const p = resolveParams(defs, { endMonth: b.endMonth, months: b.months, ...(needItem ? { itemCode: b.itemCode } : {}) });
+  if (!Number.isInteger(Number(p.months))) throw new BiParamError('「连续月数」须为整数');
+  const basis = b.basis == null || b.basis === '' ? 'all' : b.basis;
+  if (!BASIS.includes(basis)) throw new BiParamError('「口径」不正确');
+  return {
+    endMonth: p.endMonth,
+    months: Number(p.months),
+    itemCode: needItem ? p.itemCode : undefined,
+    basis,
+    zeroPrice: b.zeroPrice !== false,
+    items: needItem ? [] : parseTokens(b.item, '物料'),
+    itemGroups: needItem ? [] : parseCodes(b.itemGroup, '物料组'),
+    customers: parseTokens(b.customer, '客户'),
+    customerGroups: parseCodes(b.customerGroup, '客户组'),
+  };
+}
+
+/** 条件 → WHERE（全部参数绑定）；E = 销售事件，I = OITM，C = OCRD */
+function whereOf(input) {
+  const params = [];
+  const add = (type, value) => {
+    const name = `f${params.length}`;
+    params.push({ name, type, value });
+    return `@${name}`;
+  };
+  const tokens = (col, list) =>
+    list.map((t) => (t.exact ? `${col} = ${add(sql.NVarChar(100), t.value)}` : `${col} LIKE ${add(sql.NVarChar(210), `${escapeLike(t.value)}%`)} ESCAPE N'~'`)).join(' OR ');
+  const codes = (col, list) => `${col} IN (${list.map((n) => add(sql.Int, n)).join(', ')})`;
+  const cond = [];
+  if (input.items.length) cond.push(`(${tokens('E.ItemCode', input.items)})`);
+  if (input.itemGroups.length) cond.push(codes('I.ItmsGrpCod', input.itemGroups));
+  if (input.customers.length) cond.push(`(${tokens('E.CardCode', input.customers)})`);
+  if (input.customerGroups.length) cond.push(codes('C.GroupCode', input.customerGroups));
+  if (input.basis === 'invoiced') cond.push('E.Invoiced = 1');
+  if (!input.zeroPrice) cond.push('NOT (E.Qty <> 0 AND E.Rev = 0)');
+  return { where: cond.length ? `WHERE ${cond.join(' AND ')}` : '', params };
+}
+
+const JOINS = 'LEFT JOIN OITM I ON I.ItemCode = E.ItemCode LEFT JOIN OCRD C ON C.CardCode = E.CardCode';
+
+function cellsQuery(input) {
+  const { where, params } = whereOf(input);
+  return {
+    params,
+    text: `${eventsCte(false)}, A AS (
+  SELECT E.ItemCode, DATEDIFF(MONTH, ${FIRST}, E.DocDate) AS Idx, SUM(E.Qty) AS Qty, SUM(E.Rev) AS Rev, SUM(E.Cost) AS Cost,
+    SUM(CASE WHEN E.Invoiced = 0 THEN E.Rev ELSE 0 END) AS AccRev, SUM(E.NoCost) AS NoCost,
+    SUM(CASE WHEN E.Qty <> 0 AND E.Rev = 0 THEN 1 ELSE 0 END) AS NoPrice
+  FROM Ev E ${JOINS} ${where}
+  GROUP BY E.ItemCode, DATEDIFF(MONTH, ${FIRST}, E.DocDate)
+)
+SELECT TOP (${MAX_CELLS + 1}) A.ItemCode, A.Idx, A.Qty, A.Rev, A.Cost, A.AccRev, A.NoCost, A.NoPrice,
+  ISNULL(N.ItemName, N'服务 / 费用类') AS ItemName, G.ItmsGrpNam AS GroupName, N.InvntryUom AS Uom
+FROM A LEFT JOIN OITM N ON N.ItemCode = A.ItemCode LEFT JOIN OITB G ON G.ItmsGrpCod = N.ItmsGrpCod
+ORDER BY A.ItemCode, A.Idx`,
+  };
+}
+
+function linesQuery(input) {
+  const { where, params } = whereOf(input);
+  // 「(无物料编码)」是服务 / 费用行，单据上物料为空，只能全量取后再筛
+  const byItem = `N'${input.itemCode}'` !== NO_ITEM;
+  return {
+    params,
+    text: `${eventsCte(byItem)}
+SELECT TOP (${MAX_LINES + 1}) CONVERT(char(10), E.DocDate, 120) AS DocDate, E.DocType, E.DocNum, E.CardCode, E.CardName, E.Qty, E.Rev, E.Cost
+FROM Ev E ${JOINS} ${where ? `${where} AND` : 'WHERE'} E.ItemCode = @itemCode
+ORDER BY E.DocDate DESC, E.DocNum DESC`,
+  };
+}
+
+async function runQuery(pool, { text, params = [] }, input) {
+  const request = pool.request();
+  const t = Number(process.env.BI_QUERY_TIMEOUT_MS);
+  request.timeout = Number.isFinite(t) && t >= 1000 ? Math.floor(t) : 30000;
+  request.input('endMonth', sql.NVarChar(7), input.endMonth);
+  request.input('months', sql.Int, input.months);
+  if (input.itemCode != null) request.input('itemCode', sql.NVarChar(100), input.itemCode);
+  for (const p of params) request.input(p.name, p.type, p.value);
+  return (await request.query(text)).recordset || [];
+}
+
+/** 截止月往前连续 n 个月，早的在前 */
+function monthList(endMonth, n) {
+  const [y, m] = endMonth.split('-').map(Number);
+  return Array.from({ length: n }, (_, i) => {
+    const t = y * 12 + m - n + i;
+    return `${Math.floor(t / 12)}-${String((t % 12) + 1).padStart(2, '0')}`;
+  });
+}
+
+const n6 = (v) => Number(Number(v || 0).toFixed(6));
+
+/** 长表 → 物料列表；cells 每项 = [月份序号, 数量, 收入, 成本, 未开票收入, 无成本行数, 零价行数] */
+function shapeItems(rows) {
+  const map = new Map();
+  for (const r of rows) {
+    // SQL Server 比较不分大小写，GROUP BY 出来同一编码只有一种写法
+    if (!map.has(r.ItemCode)) map.set(r.ItemCode, { code: r.ItemCode, name: r.ItemName || '', group: r.GroupName || '', uom: r.Uom || '', cells: [] });
+    map.get(r.ItemCode).cells.push([Number(r.Idx), n6(r.Qty), n6(r.Rev), n6(r.Cost), n6(r.AccRev), Number(r.NoCost) || 0, Number(r.NoPrice) || 0]);
+  }
+  return [...map.values()];
+}
+
+async function runTrend(pool, body) {
+  const input = parseInput(body);
+  if (input.months < 2) throw new BiParamError('「连续月数」最少 2 个月');
+  const rows = await runQuery(pool, cellsQuery(input), input);
+  if (rows.length > MAX_CELLS) throw new BiParamError('数据太多，请缩短月数或加上物料、物料组条件');
+  return { months: monthList(input.endMonth, input.months), items: shapeItems(rows) };
+}
+
+async function runLines(pool, body) {
+  const input = parseInput(body, { needItem: true });
+  const rows = await runQuery(pool, linesQuery(input), input);
+  return {
+    truncated: rows.length > MAX_LINES,
+    rows: rows.slice(0, MAX_LINES).map((r) => ({ ...r, Qty: n6(r.Qty), Rev: n6(r.Rev), Cost: n6(r.Cost) })),
+  };
+}
+
+/** 加权价来源：流水只取一次，结论 / 构成 / 变动过程一起算；不是移动平均时没有构成，给出原因 */
+async function runCost(pool, body) {
+  const input = parseInput(body, { needItem: true });
+  const flow = await runQuery(pool, { text: flowSql('') }, input);
+  if (flow.length > MAX_FLOW) throw new BiParamError(`这个物料的库存流水超过 ${MAX_FLOW} 行，无法推算加权价来源`);
+  let sources = [];
+  let sourcesNote = '';
+  try {
+    sources = cost.composition(flow);
+  } catch (err) {
+    if (!(err instanceof BiParamError)) throw err;
+    sourcesNote = err.message;
+  }
+  return { summary: cost.summarize(flow)[0] || null, sources, sourcesNote, lines: cost.lines(flow, input) };
+}
+
+async function loadOptions(pool) {
+  const list = async (text) => ((await pool.request().query(text)).recordset || []).map((r) => ({ value: String(r.V), label: String(r.L ?? r.V) }));
+  const [itemGroups, customerGroups] = await Promise.all([
+    list('SELECT ItmsGrpCod AS V, ItmsGrpNam AS L FROM OITB ORDER BY ItmsGrpNam'),
+    list("SELECT GroupCode AS V, GroupName AS L FROM OCRG WHERE GroupType = 'C' ORDER BY GroupName"),
+  ]);
+  return { itemGroups, customerGroups };
+}
+
+module.exports = { parseTokens, parseInput, whereOf, cellsQuery, linesQuery, monthList, shapeItems, runTrend, runLines, runCost, loadOptions, MAX_LINES };

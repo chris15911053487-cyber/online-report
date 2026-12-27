@@ -10,7 +10,7 @@ import { cn } from '../ui/classes'
 import { isAdminUser } from '../utils/helpers'
 import { getRecentMenus } from '../utils/recentMenus'
 import { menuLucideIcon } from '../utils/menuIcon'
-import { isPlainClick, menuPath } from '../router'
+import { BUILTIN_PAGES, isPlainClick, menuPath } from '../router'
 import { BRAND_NAME } from '../utils/brand'
 import { ADMIN_VIEWS } from './adminEntries'
 
@@ -33,14 +33,15 @@ export default function Sidebar({ collapsed }: { collapsed: boolean }) {
   const reportViews: ViewName[] = ['dynamic-report', 'report-row-detail', 'pro-sign-receive', 'pro-sign-order-detail', 'work-registration']
   const inReport = reportViews.includes(currentView)
 
-  // 依赖 activeMenu：打开新菜单后刷新「最近」
+  // 依赖 activeMenu / currentView：打开新菜单后刷新「最近」
   const recent = useMemo(() => {
     void activeMenu
+    void currentView
     return getRecentMenus()
       .map((rk) => navMenus.find((m) => m.routeKey === rk))
       .filter((m): m is NonNullable<typeof m> => !!m)
       .slice(0, 5)
-  }, [navMenus, activeMenu])
+  }, [navMenus, activeMenu, currentView])
 
   const main: NavItem[] = [
     { key: 'catalog', label: '工作台', icon: Home, active: currentView === 'catalog', onClick: () => openEntry('catalog'), href: '/', dataTab: 'catalog' },
@@ -52,7 +53,7 @@ export default function Sidebar({ collapsed }: { collapsed: boolean }) {
     key: `menu-${m.routeKey}`,
     label: m.label,
     icon: menuLucideIcon(m) ?? FileText,
-    active: inReport && activeMenu?.routeKey === m.routeKey,
+    active: (inReport && activeMenu?.routeKey === m.routeKey) || BUILTIN_PAGES[m.routeKey] === currentView,
     onClick: () => openMenuItem(m),
     href: menuPath(m),
   }))

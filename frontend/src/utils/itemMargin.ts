@@ -1,0 +1,230 @@
+/**
+ * 单品毛利分析（views/ItemMarginView）的数据与计算：后端返回「物料 × 月份」明细，合计、毛利率、单价都在这里汇总。
+ * 毛利率用百分数值（40.12 = 40.12%），差值就是百分点。
+ */
+import { sparkSegments } from './bi'
+
+export const METRICS = ['毛利', '毛利率 %', '收入', '成本', '数量', '单位售价', '单位成本'] as const
+export type Metric = (typeof METRICS)[number]
+/** 主表里固定显示的走势，不随「月份列显示」变化 */
+export const FIXED_SPARKS: Metric[] = ['收入', '成本', '毛利', '毛利率 %', '单位售价', '单位成本']
+export const SUM_METRICS: Metric[] = ['收入', '成本', '毛利', '毛利率 %']
+/** 没有物料编码的单据行（服务、费用），与后端 bi-templates/item-margin.js 的 NO_ITEM 一致 */
+export const NO_ITEM = '(无物料编码)'
+
+/** 对比图最多几个物料：颜色 + 形状能区分的数量 */
+export const MAX_PICK = 6
+/** 相邻两色尽量拉开 */
+export const SLOT_TOKENS = ['chart-1', 'chart-6', 'chart-5', 'chart-4', 'chart-3', 'chart-2']
+
+export interface Agg {
+  qty: number
+  rev: number
+  cost: number
+  accRev: number
+  noCost: number
+  noPrice: number
+}
+export interface MarginItem {
+  code: string
+  name: string
+  group: string
+  uom: string
+  tot: Agg
+  /** 与 months 对应；没有销售的月份为 null */
+  m: (Agg | null)[]
+}
+export interface MarginData {
+  months: string[]
+  items: MarginItem[]
+  all: { tot: Agg; m: (Agg | null)[] }
+  /** 一笔数据都没有的月份 */
+  empty: string[]
+}
+export interface MarginResponse {
+  months: string[]
+  items: { code: string; name: string; group: string; uom: string; cells: number[][] }[]
+}
+
+const zero = (): Agg => ({ qty: 0, rev: 0, cost: 0, accRev: 0, noCost: 0, noPrice: 0 })
+function add(o: Agg, x: Agg): Agg {
+  for (const k of Object.keys(o) as (keyof Agg)[]) o[k] += x[k]
+  return o
+}
+export function sumAggs(list: (Agg | null)[]): Agg | null {
+  const got = list.filter((x): x is Agg => !!x)
+  return got.length ? got.reduce(add, zero()) : null
+}
+
+export function buildMargin(res: MarginResponse): MarginData {
+  const n = res.months.length
+  const all = { tot: zero(), m: Array.from({ length: n }, (): Agg | null => null) }
+  const items = res.items.map((it) => {
+    const out: MarginItem = { code: it.code, name: it.name, group: it.group, uom: it.uom, tot: zero(), m: Array.from({ length: n }, () => null) }
+    for (const [idx, qty, rev, cost, accRev, noCost, noPrice] of it.cells) {
+      if (idx < 0 || idx >= n) continue
+      const x = { qty, rev, cost, accRev, noCost, noPrice }
+      out.m[idx] = add(out.m[idx] ?? zero(), x)
+      add(out.tot, x)
+      all.m[idx] = add(all.m[idx] ?? zero(), x)
+      add(all.tot, x)
+    }
+    return out
+  })
+  items.sort((a, b) => b.tot.rev - b.tot.cost - (a.tot.rev - a.tot.cost) || a.code.localeCompare(b.code))
+  return { months: res.months, items, all, empty: res.months.filter((_, i) => !all.m[i]) }
+}
+
+const round = (v: number, d: number) => (Number.isFinite(v) ? Number(v.toFixed(d)) : null)
+const EPS = 1e-6
+
+export function metricValue(o: Agg | null, metric: Metric): number | null {
+  if (!o) return null
+  switch (metric) {
+    case '毛利':
+      return round(o.rev - o.cost, 2)
+    case '毛利率 %':
+      return Math.abs(o.rev) > EPS ? round(((o.rev - o.cost) * 100) / o.rev, 2) : null
+    case '收入':
+      return round(o.rev, 2)
+    case '成本':
+      return round(o.cost, 2)
+    case '数量':
+      return round(o.qty, 6)
+    case '单位售价':
+      return Math.abs(o.qty) > EPS ? round(o.rev / o.qty, 4) : null
+    case '单位成本':
+      return Math.abs(o.qty) > EPS ? round(o.cost / o.qty, 4) : null
+  }
+}
+
+export const isPct = (m: string) => m.includes('%')
+export const isUnit = (m: string) => m.startsWith('单位')
+
+export function formatMetric(v: number | null | undefined, metric: string): string {
+  if (v == null) return '—'
+  if (isPct(metric)) return `${v.toFixed(2)}%`
+  const [min, max] = isUnit(metric) ? [4, 4] : metric === '数量' ? [0, 2] : [2, 2]
+  return v.toLocaleString('zh-CN', { minimumFractionDigits: min, maximumFractionDigits: max })
+}
+
+/** 末月较首月：取有数的第一个月和最后一个月；只有一个月有数时没有 */
+export function changeOf(vals: (number | null)[]): number | null {
+  const got = vals.filter((v): v is number => v != null)
+  return got.length > 1 ? round(got[got.length - 1] - got[0], 4) : null
+}
+
+export function warnText(t: Agg): string {
+  return [t.noCost && `缺成本 ${t.noCost} 行`, t.noPrice && `售价为 0 有 ${t.noPrice} 行`].filter(Boolean).join('；')
+}
+
+// ─── 对比图勾选 ───────────────────────────────────────────────────────────────
+
+/** 物料编码 → 颜色 / 形状序号；去掉别的物料时不换色 */
+export type Picks = [string, number][]
+
+/** 沿用上次勾选里这次还在的；一个都没有时取毛利绝对值最大的 5 个 */
+export function defaultPicks(d: MarginData, old: Picks): Picks {
+  const codes = new Set(d.items.map((x) => x.code))
+  const seen = new Set<number>()
+  const keep = old.filter(([c, s]) => codes.has(c) && s >= 0 && s < MAX_PICK && !seen.has(s) && seen.add(s))
+  if (keep.length) return keep
+  const abs = (x: MarginItem) => Math.abs(x.tot.rev - x.tot.cost)
+  return d.items
+    .filter((x) => x.code !== NO_ITEM)
+    .sort((a, b) => abs(b) - abs(a))
+    .slice(0, 5)
+    .map((x, i) => [x.code, i])
+}
+
+/** 加入 / 去掉；已满返回 null */
+export function togglePick(picks: Picks, code: string): Picks | null {
+  if (picks.some(([c]) => c === code)) return picks.filter(([c]) => c !== code)
+  const used = new Set(picks.map(([, s]) => s))
+  for (let i = 0; i < MAX_PICK; i++) if (!used.has(i)) return [...picks, [code, i]]
+  return null
+}
+
+// ─── 图 ───────────────────────────────────────────────────────────────────────
+
+/** 整齐的刻度（约 4 格） */
+export function niceTicks(lo: number, hi: number): number[] {
+  if (lo === hi) {
+    lo -= Math.abs(lo) * 0.1 || 1
+    hi += Math.abs(hi) * 0.1 || 1
+  }
+  const raw = (hi - lo) / 4
+  const p = 10 ** Math.floor(Math.log10(raw))
+  const f = raw / p
+  const step = (f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10) * p
+  const out: number[] = []
+  const end = Math.ceil(hi / step - 1e-9)
+  for (let k = Math.floor(lo / step + 1e-9); k <= end; k++) out.push(Number((k * step).toFixed(6)))
+  return out
+}
+
+export function axisText(v: number, metric: string): string {
+  if (isPct(metric)) return `${v}%`
+  const a = Math.abs(v)
+  return a >= 1e8 ? `${Number((v / 1e8).toFixed(2))}亿` : a >= 1e4 ? `${Number((v / 1e4).toFixed(2))}万` : String(v)
+}
+
+export interface LineSeries {
+  name: string
+  /** 线尾显示的短名 */
+  label: string
+  slot: number
+  vals: (number | null)[]
+}
+
+const SYMBOLS = ['circle', 'rect', 'triangle', 'diamond', 'path://M0,0L10,0L5,9Z', 'path://M5,0L9.4,2.5L9.4,7.5L5,10L0.6,7.5L0.6,2.5Z']
+const short = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s)
+const TOP = 12
+const BOTTOM = 26
+
+/** 折线图 option（一根 y 轴）：金额 / 数量从 0 起，单价和百分比按数据范围；不超过 4 条线时线尾标名称 */
+export function lineOption(o: { months: string[]; metric: string; series: LineSeries[]; height: number; endLabels: boolean }): Record<string, unknown> | null {
+  const xs = o.series.flatMap((s) => s.vals.filter((v): v is number => v != null))
+  if (xs.length === 0) return null
+  const fromZero = !isPct(o.metric) && !isUnit(o.metric)
+  const ticks = niceTicks(Math.min(...xs, ...(fromZero ? [0] : [])), Math.max(...xs, ...(fromZero ? [0] : [])))
+  const y0 = ticks[0]
+  const y1 = ticks[ticks.length - 1]
+  const showEnd = o.endLabels && o.series.length <= 4
+  // 线尾名称挤在一起时往下错开
+  const plotH = o.height - TOP - BOTTOM
+  const ends = o.series
+    .map((s, i) => {
+      const last = [...s.vals].reverse().find((v) => v != null)
+      const y = last == null ? 0 : ((y1 - last) / (y1 - y0)) * plotH
+      return { i, y, at: y }
+    })
+    .sort((a, b) => a.y - b.y)
+  ends.forEach((e, k) => {
+    if (k && e.at - ends[k - 1].at < 14) e.at = ends[k - 1].at + 14
+  })
+  const shift = new Map(ends.map((e) => [e.i, e.at - e.y]))
+  return {
+    grid: { left: 58, right: showEnd ? 26 + 12 * Math.max(...o.series.map((s) => short(s.label, 7).length)) : 32, top: TOP, bottom: BOTTOM },
+    animation: false,
+    legend: { show: false },
+    tooltip: { trigger: 'axis', confine: true, order: 'valueDesc', valueFormatter: (v: unknown) => formatMetric(typeof v === 'number' ? v : null, o.metric) },
+    xAxis: { type: 'category', data: o.months, boundaryGap: false, axisTick: { show: false }, axisLabel: { hideOverlap: true, formatter: (m: string) => (o.months.length > 12 ? m.slice(2) : m) } },
+    yAxis: { type: 'value', min: y0, max: y1, interval: ticks[1] - ticks[0], axisLabel: { formatter: (v: number) => axisText(Number(v.toFixed(6)), o.metric) } },
+    series: o.series.map((s, i) => ({
+      type: 'line',
+      name: s.name,
+      data: s.vals,
+      colorToken: SLOT_TOKENS[s.slot],
+      symbol: SYMBOLS[s.slot],
+      symbolSize: 8,
+      showSymbol: true,
+      showAllSymbol: true,
+      lineStyle: { width: 2 },
+      ...(showEnd ? { endLabel: { show: true, formatter: short(s.label, 7), distance: 8, offset: [0, shift.get(i) ?? 0] } } : {}),
+    })),
+  }
+}
+
+/** 行内迷你走势：每行自己的刻度；幅度至少取数值的 20%，百分比指标至少 10 个百分点，小波动画出来是平缓的线 */
+export const sparkOf = (vals: (number | null)[], metric: string, w: number, h: number) => sparkSegments(vals, w, h, 4, isPct(metric) ? 10 : undefined)

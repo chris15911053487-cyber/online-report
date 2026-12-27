@@ -25,6 +25,7 @@ import MessageDetailView from '../views/MessageDetailView'
 import ScheduledReportsView from '../views/ScheduledReportsView'
 import AlertPushView from '../views/AlertPushView'
 import AdminHubView from '../views/AdminHubView'
+import ItemMarginView from '../views/ItemMarginView'
 import HelpView from '../views/HelpView'
 import HelpDocView from '../views/HelpDocView'
 import { useIsPc } from '../hooks/useMediaQuery'
@@ -57,6 +58,7 @@ const viewComponents: Record<string, React.ComponentType> = {
   'pro-sign-receive': ProSignReceiveView,
   'pro-sign-order-detail': ProSignOrderDetailView,
   'work-registration': WorkRegistrationView,
+  'item-margin': ItemMarginView,
 }
 
 function getPageTitle(
@@ -85,6 +87,7 @@ function getPageTitle(
     'alert-push': '预警与待办',
     'report-row-detail': '行详情',
     'work-registration': '报工登记',
+    'item-margin': '单品毛利分析',
     'pro-sign-order-detail': '订单详情',
   }
   if (view === 'dynamic-report') {

@@ -32,8 +32,14 @@ const SIMPLE_VIEWS: Partial<Record<ViewName, string>> = {
   settings: '/settings',
   help: '/help',
   'bi-drill': '/bi/drill',
+  'item-margin': '/item-margin',
 }
 const SIMPLE_PATHS = Object.fromEntries(Object.entries(SIMPLE_VIEWS).map(([v, p]) => [p, v])) as Record<string, ViewName>
+
+/** 内置功能页：菜单 routeKey → 视图（nav_menu_items 里 menu_kind = builtin 的菜单） */
+export const BUILTIN_PAGES: Record<string, ViewName> = {
+  'item-margin': 'item-margin',
+}
 
 /** 计算地址所需的状态切片 */
 export interface RouteState {
@@ -93,7 +99,8 @@ export function pathFor(s: RouteState): string {
 /** 菜单的页面地址（与 store.openMenuItem 的分支一致）；未接入的菜单返回 null */
 export function menuPath(menu: Pick<NavMenuItem, 'routeKey' | 'menuKind'>): string | null {
   if (menu.routeKey === 'pro-sign' || menu.menuKind === 'report') return `/report/${enc(menu.routeKey)}`
-  return null
+  const page = BUILTIN_PAGES[menu.routeKey]
+  return page ? SIMPLE_VIEWS[page] ?? null : null
 }
 
 /** 普通左键点击（无修饰键）才在当前页内切换；Ctrl/⌘/Shift/中键交给浏览器在新标签页/新窗口打开 */
@@ -334,7 +341,10 @@ export function startRouter(store: RouterStore) {
       if (backOne) {
         // 浏览器后退 / 安卓返回键：走页面自己的返回逻辑（含合并报工返回后刷新列表等）
         stack.pop()
-        store.getState().goBack()
+        const nav = parsePath(target)
+        // 内置功能页不在 viewHistory 里（从侧栏切走不记录），直接按地址回去
+        if (nav.kind === 'view' && Object.values(BUILTIN_PAGES).includes(nav.view)) applyNavigation(store, nav)
+        else store.getState().goBack()
       } else {
         // 前进、或一次后退多步：按地址打开
         if (idx != null) stack = stack.slice(0, idx)

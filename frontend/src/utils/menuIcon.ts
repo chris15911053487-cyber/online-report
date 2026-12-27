@@ -19,6 +19,7 @@ import type { NavMenuItem } from '../types'
 
 const BY_ROUTE: Record<string, LucideIcon> = {
   'pro-sign': Factory,
+  'item-margin': BarChart3,
 }
 
 /** 顺序即优先级：先匹配更具体的词 */
@@ -56,6 +57,7 @@ export function menuIcon(menu: Pick<NavMenuItem, 'routeKey' | 'label' | 'icon'>)
 /** 卡片副标题：菜单没有说明字段，按类型给一个简短提示 */
 export function menuKindLabel(menu: Pick<NavMenuItem, 'routeKey' | 'menuKind'>): string {
   if (menu.routeKey === 'pro-sign') return '报工'
+  if (menu.routeKey === 'item-margin') return '收入、成本、毛利走势'
   if (menu.menuKind === 'report') return '报表查询'
   return '功能'
 }

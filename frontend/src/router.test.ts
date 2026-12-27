@@ -46,6 +46,8 @@ describe('menuPath', () => {
     expect(menuPath({ routeKey: 'pro-sign', menuKind: 'builtin' })).toBe('/report/pro-sign')
     expect(menuPath({ routeKey: '库存 查询', menuKind: 'report' })).toBe('/report/%E5%BA%93%E5%AD%98%20%E6%9F%A5%E8%AF%A2')
     expect(parsePath(menuPath({ routeKey: '库存 查询', menuKind: 'report' })!)).toEqual({ kind: 'report', routeKey: '库存 查询' })
+    expect(menuPath({ routeKey: 'item-margin', menuKind: 'builtin' })).toBe('/item-margin')
+    expect(parsePath('/item-margin')).toEqual({ kind: 'view', view: 'item-margin' })
     expect(menuPath({ routeKey: 'unknown', menuKind: 'builtin' })).toBeNull()
   })
 })

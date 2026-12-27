@@ -445,12 +445,12 @@ export function parseSpark(v: unknown): (number | null)[] {
  * 迷你走势的坐标（每行自己的刻度）：幅度至少取数值的 20%，小波动画出来就是平缓的线，不会放大成大起大落。
  * 返回按空值断开的线段；没有数返回空数组。
  */
-export function sparkSegments(vals: (number | null)[], w: number, h: number, pad = 3): { x: number; y: number }[][] {
+export function sparkSegments(vals: (number | null)[], w: number, h: number, pad = 3, /** 最小幅度，不传 = 数值的 20% */ minRange?: number): { x: number; y: number }[][] {
   const got = vals.filter((v): v is number => v != null)
   if (got.length === 0) return []
   const min = Math.min(...got)
   const max = Math.max(...got)
-  const range = Math.max(max - min, Math.max(Math.abs(min), Math.abs(max)) * 0.2)
+  const range = Math.max(max - min, minRange ?? Math.max(Math.abs(min), Math.abs(max)) * 0.2)
   const lo = (min + max) / 2 - range / 2
   const out: { x: number; y: number }[][] = []
   let cur: { x: number; y: number }[] = []

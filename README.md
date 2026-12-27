@@ -293,6 +293,12 @@ cd frontend && npm run lint:colors    # 检查是否有写死的颜色（主题�
 
 **看板模板「单品毛利走势」**：定义在 `server/src/bi-templates/item-margin.js`（9 条查询 + 16 张图表 + 看板 `item_margin`，页签「全部物料」/「单品明细」），由 `server/scripts/install-bi-item-margin.js` 安装：`npm run install-bi-item-margin` 只试运行（打印计价方法、负库存、各查询结果和对账），加 `-- --install` 才写入；`--item=` / `--month=` / `--months=` 设试运行条件，`--roles=` 设除管理员外的可见角色（不写 = 自动找名称为「管理层」的角色，没有则只有管理员可见），`--force` 更新同名定义。收入含交货未开票，成本取 SAP 过账的 `OINM.TransValue`，口径见文件头部注释。加权价来源（`item_cost_now` / `item_cost_lines` / `item_cost_sources`）用 `-- @compute cost-summary|cost-lines|cost-sources` → `cost-trace.js` 逐笔推算库存流水（有单测）；构成按「出库各来源同比例减少」推算，只支持移动平均计价的物料。
 
+**工作台菜单「单品毛利分析」**（独立页面，地址 `/item-margin`，`views/ItemMarginView.tsx` + `components/margin/` + `utils/itemMargin.ts`）：条件 → 汇总 → 全部物料两张图 → 单品对比（勾选最多 6 个）→ 物料 × 月份主表 → 双击开单品抽屉（逐月明细 / 单据行 / 加权价来源）。收入、成本与看板模板「单品毛利走势」共用同一段 SQL（`bi-templates/item-margin.js` 的 `eventsCte` / `flowSql`），取数在 `server/src/item-margin.js`：一次返回全部「物料 × 月份」（不受 `BI_MAX_ROWS` 限制，2~36 个月），毛利率、单价、合计由页面汇总。
+
+- 菜单由 `server/sql/migrate-item-margin-menu.sql` 在启动时自动新增（`menu_kind = builtin`，默认角色 `admin`、`leader`），已有这条菜单就不动；名称、排序、可见角色在「菜单与角色」里改，不用时停用（删除后重启会再加回来）。
+- 权限跟菜单走：`/item-margin/options | run | lines | cost | export` 每次都查菜单的启用状态和可见角色；导出另需 `export-excel` 角色。
+- 新增其他内置功能页：在 `router.ts` 的 `BUILTIN_PAGES`（菜单 routeKey → 视图）登记。
+
 表格列的两个通用设置（目前由模板或 JSON 模式配置）：`labelColumn` = 表头取第一行该列的值，值为空时不显示这一列（动态月份列）；`format: 'spark'` = 行内迷你走势（`SparkCell.tsx`，单元格值为逗号分隔的数字，空 = 没有数）。`selectFilter.tab` = 点行后切到该页签。格式 `price` = 单价，最多 4 位小数，不参与合计。
 
 **📌 对话结果收藏到看板**（仅管理员）：Agent 页结果卡片、AI 助手回答下方，凡本轮用 `run_sql` 临时查出的数，都显示「收藏到看板」。点击后**新标签页**打开「BI 看板管理」（对话页不动），弹窗展示原问题与 SQL →「AI 整理成查询」：保持口径，把写死的月份 / 日期 / 编码改成参数（如 GETDATE 推算的上月 → `@period`，`TOP 5` → `TOP (@top)` 默认 5），补名称、口径、列语义、示例问法（第一条用原问法），推荐 1~3 张图表 → 试运行与自我修正同 AI 起草 → 之后同样是确认查询 → 确认图表。SQL 经 `localStorage`（`bi_pending_pin`，10 分钟内有效，读到即清除）传给新标签页。接口 `POST /admin/bi/ai/draft-from-sql`（`{ sql, question }`）。

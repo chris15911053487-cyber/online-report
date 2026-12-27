@@ -3,6 +3,7 @@ import { apiFetch, getToken, setToken } from './utils/api'
 import { isDingTalkEnv, dingtalkLogin } from './utils/dingtalk'
 import type { User, NavMenuItem, ViewName, MessageSummary } from './types'
 import { rememberRecentMenu } from './utils/recentMenus'
+import { BUILTIN_PAGES } from './router'
 
 let toastHideTimer: ReturnType<typeof setTimeout> | undefined
 
@@ -532,6 +533,12 @@ export const useStore = create<AppState>((set, get) => ({
     }
     if (menu.menuKind === 'report') {
       s.openMenu(menu)
+      return
+    }
+    const page = BUILTIN_PAGES[menu.routeKey]
+    if (page) {
+      rememberRecentMenu(menu.routeKey)
+      set({ currentView: page, activeMenu: null, proSignMode: false, workbenchResume: null, viewHistory: [] })
       return
     }
     s.showToast('该菜单页面尚未接入')
