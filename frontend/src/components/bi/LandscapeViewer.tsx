@@ -7,8 +7,9 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { openHistoryOverlay, type OverlayHandle } from '../../router'
+import { useViewport } from '../../hooks/useViewport'
 import type { BiCard } from '../../utils/bi'
-import { canScrollInside, contentDelta, exitLandscape, needsCssRotate, swipeStep } from '../../utils/landscape'
+import { canScrollInside, contentDelta, exitLandscape, landscapeFrame, needsCssRotate, swipeStep } from '../../utils/landscape'
 
 interface Props {
   cards: BiCard[]
@@ -20,21 +21,6 @@ interface Props {
 }
 
 const MAX_DOTS = 12
-
-function useViewport() {
-  const read = () => ({ w: window.innerWidth, h: window.innerHeight })
-  const [size, setSize] = useState(read)
-  useEffect(() => {
-    const on = () => setSize(read())
-    window.addEventListener('resize', on)
-    window.addEventListener('orientationchange', on)
-    return () => {
-      window.removeEventListener('resize', on)
-      window.removeEventListener('orientationchange', on)
-    }
-  }, [])
-  return size
-}
 
 export default function LandscapeViewer({ cards, startId, renderCard, onClose }: Props) {
   const [index, setIndex] = useState(() => Math.max(0, cards.findIndex((c) => c.id === startId)))
@@ -136,14 +122,9 @@ export default function LandscapeViewer({ cards, startId, renderCard, onClose }:
     if (step) go(index + step)
   }
 
-  // 竖屏视口：内容宽高互换，顺时针转 90°
-  const frame: React.CSSProperties = rotated
-    ? { width: h, height: w, transform: `translate(${w}px, 0) rotate(90deg)`, transformOrigin: 'top left' }
-    : { width: w, height: h }
-
   return createPortal(
     <div className="fixed inset-0 z-[95] bg-surface overflow-hidden" role="dialog" aria-modal aria-label="横屏查看卡片">
-      <div ref={rootRef} className="absolute top-0 left-0 flex flex-col overscroll-contain" style={frame}>
+      <div ref={rootRef} className="absolute top-0 left-0 flex flex-col overscroll-contain" style={landscapeFrame(w, h)}>
         <div className="flex-1 min-h-0 overflow-hidden" onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd} onTouchCancel={() => { touch.current = null; setDrag(0) }}>
           <div
             className={`flex h-full w-full ${drag ? '' : 'transition-transform duration-300 ease-out'}`}

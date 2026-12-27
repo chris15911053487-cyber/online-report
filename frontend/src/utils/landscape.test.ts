@@ -1,10 +1,16 @@
 import { describe, expect, it } from 'vitest'
-import { contentDelta, needsCssRotate, swipeStep } from './landscape'
+import { contentDelta, landscapeFrame, needsCssRotate, swipeStep } from './landscape'
 
 describe('横屏查看', () => {
   it('视口竖着才需要 CSS 旋转', () => {
     expect(needsCssRotate(390, 844)).toBe(true)
     expect(needsCssRotate(844, 390)).toBe(false)
+  })
+
+  it('外框铺满视口：竖着时宽高互换并旋转，已经横过来就不转', () => {
+    expect(landscapeFrame(390, 844)).toMatchObject({ width: 844, height: 390, transform: 'translate(390px, 0) rotate(90deg)' })
+    expect(landscapeFrame(844, 390)).toMatchObject({ width: 844, height: 390 })
+    expect(landscapeFrame(844, 390).transform).toBeUndefined()
   })
 
   it('旋转 90° 时屏幕位移换算到内容坐标：屏幕下方 = 内容右方', () => {

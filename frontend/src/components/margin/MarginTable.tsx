@@ -2,7 +2,7 @@
  * 单品毛利主表：一行一个物料。勾选放进对比图；走势、近 N 月合计、固定走势、选定指标的月份列、末月较首月、提示。
  * 搜索、点表头排序、列显隐、复制、导出、全屏都在页面上处理，不重新查询。
  */
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useMemo, useRef, useState } from 'react'
 import { ArrowDown, ArrowUp, Columns3, Copy, Download, Maximize2, Minimize2, Search } from 'lucide-react'
 import { useStore } from '../../store'
 import { useIsPc } from '../../hooks/useMediaQuery'
@@ -131,9 +131,12 @@ interface Props {
   picked: Set<string>
   onToggle: (code: string) => void
   onOpen: (code: string) => void
+  /** 全屏由页面持有：手机上单品抽屉要跟着一起横过来 */
+  fs: { fullscreen: boolean; frame?: React.CSSProperties; toggle: () => void }
 }
 
-export default function MarginTable({ data, metric, picked, onToggle, onOpen }: Props) {
+export default function MarginTable({ data, metric, picked, onToggle, onOpen, fs }: Props) {
+  const full = fs.fullscreen
   const isPc = useIsPc()
   const showToast = useStore((s) => s.showToast)
   const roles = useStore((s) => s.user?.roles)
@@ -142,7 +145,6 @@ export default function MarginTable({ data, metric, picked, onToggle, onOpen }: 
   const [sort, setSort] = useState<{ key: string; desc: boolean } | null>(null)
   const [hidden, setHidden] = useState<string[]>(readHidden)
   const [colsOpen, setColsOpen] = useState(false)
-  const [full, setFull] = useState(false)
   const [selected, setSelected] = useState('')
   const [limit, setLimit] = useState(PAGE)
   const [exporting, setExporting] = useState(false)
@@ -174,13 +176,6 @@ export default function MarginTable({ data, metric, picked, onToggle, onOpen }: 
 
   const byCode = useMemo(() => new Map(data.items.map((x) => [x.code, x])), [data])
   const valuesOf = useCallback((code: string, m: string) => (byCode.get(code)?.m ?? []).map((x) => metricValue(x, m as Metric)), [byCode])
-
-  useEffect(() => {
-    if (!full) return
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && !e.defaultPrevented && !document.querySelector('[data-margin-drawer]') && setFull(false)
-    document.addEventListener('keydown', onKey)
-    return () => document.removeEventListener('keydown', onKey)
-  }, [full])
 
   const clickHead = (key: string, kind: Col['kind']) =>
     setSort((s) => {
@@ -230,7 +225,7 @@ export default function MarginTable({ data, metric, picked, onToggle, onOpen }: 
   }
 
   return (
-    <div className={full ? 'fixed inset-0 z-[85] bg-bg p-3 flex flex-col gap-2' : 'flex flex-col gap-2'}>
+    <div className={full ? 'fixed inset-0 z-[85] bg-bg p-3 flex flex-col gap-2' : 'flex flex-col gap-2'} style={fs.frame}>
       <div className="flex items-center gap-2 flex-wrap">
         <span className="text-xs text-muted num">{rows.length === data.items.length ? `${rows.length} 行` : `${rows.length} / ${data.items.length} 行`}</span>
         <label className="relative w-44 sm:w-56">
@@ -250,17 +245,17 @@ export default function MarginTable({ data, metric, picked, onToggle, onOpen }: 
         <Button variant="secondary" size="sm" icon={<Copy className="w-3.5 h-3.5" />} onClick={() => void copy()}>复制</Button>
         {canExport && <Button variant="secondary" size="sm" disabled={exporting} icon={<Download className="w-3.5 h-3.5" />} onClick={() => void doExport()}>{exporting ? '导出中…' : '导出 Excel'}</Button>}
         <Button variant="secondary" size="sm" aria-expanded={colsOpen} icon={<Columns3 className="w-3.5 h-3.5" />} onClick={() => setColsOpen((v) => !v)}>列</Button>
-        <Button variant="secondary" size="sm" icon={full ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />} onClick={() => setFull((v) => !v)}>{full ? '退出全屏' : '全屏'}</Button>
+        <Button variant="secondary" size="sm" icon={full ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />} onClick={fs.toggle}>{full ? '退出全屏' : '全屏'}</Button>
       </div>
       {colsOpen && (
-        <div className="flex flex-wrap gap-x-4 gap-y-1.5 rounded-lg border border-line bg-surface p-2.5 text-[13px]">
+        <div className="flex flex-wrap gap-x-4 gap-y-1.5 max-h-40 overflow-auto shrink-0 rounded-lg border border-line bg-surface p-2.5 text-[13px]">
           {allCols.filter((c) => c.key !== 'code').map((c) => (
             <Checkbox key={c.key} label={headText(c)} checked={!hidden.includes(c.key)} onChange={() => toggleCol(c.key)} />
           ))}
         </div>
       )}
 
-      <div ref={hostRef} className={cn('overflow-auto rounded-lg border border-line bg-surface', full ? 'flex-1 min-h-0' : 'max-h-[75vh]')}>
+      <div ref={hostRef} className={cn('overflow-auto rounded-lg border border-line bg-surface', full ? 'flex-1 min-h-0 overscroll-contain' : 'max-h-[75vh]')}>
         <table className="border-separate border-spacing-0 text-[13px] min-w-full">
           <thead>
             <tr>

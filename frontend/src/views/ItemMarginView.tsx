@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { X } from 'lucide-react'
 import { useStore } from '../store'
+import { usePageFullscreen } from '../hooks/usePageFullscreen'
 import { openHistoryOverlay, type OverlayHandle } from '../router'
 import { Button, Card, EmptyState, Field, Input, KpiCard, Notice } from '../ui'
 import { DatePicker, SelectPicker, type PickerOption } from '../ui/pickers'
@@ -82,6 +83,8 @@ export default function ItemMarginView() {
     return Array.isArray(v) ? v : []
   })
   const [openCode, setOpenCode] = useState('')
+  // 抽屉开着时 Esc / 系统退出全屏只关抽屉
+  const fs = usePageFullscreen({ pcNative: false, hold: () => !!openCode })
   const overlay = useRef<OverlayHandle | null>(null)
   const seq = useRef(0)
 
@@ -305,12 +308,12 @@ export default function ItemMarginView() {
                 勾选物料放进上面的对比图（最多 {MAX_PICK} 个），<span className="hidden lg:inline">双击</span><span className="lg:hidden">点</span>一行看这个物料的逐月明细、单据和加权价来源。
               </span>
             </div>
-            <MarginTable data={data} metric={metric} picked={picked} onToggle={toggle} onOpen={openItem} />
+            <MarginTable data={data} metric={metric} picked={picked} onToggle={toggle} onOpen={openItem} fs={fs} />
           </section>
         </div>
       )}
 
-      {data && result && opened && <MarginDrawer item={opened} data={data} cond={result.cond} picked={picked.has(opened.code)} onToggle={toggle} onClose={closeItem} />}
+      {data && result && opened && <MarginDrawer item={opened} data={data} cond={result.cond} picked={picked.has(opened.code)} onToggle={toggle} onClose={closeItem} frame={fs.frame} />}
     </div>
   )
 }

@@ -131,6 +131,8 @@ cd frontend && npm run lint
 - **手机底部一律悬浮胶囊**：底部页签（`BottomNav`）和业务页底部按钮（报工、领料等）都离边离底悬浮、圆角胶囊 + 阴影，内容从后面滚过，不做贴底通栏、不用毛玻璃（低端安卓 / 钉钉 WebView 卡）。业务页按钮条用 `ui` 的 `FloatingActions`，页面底部留 `pb-[var(--floating-bar-space)]`；有底部页签的一级页面按 `--bottom-nav-space` 让位（`index.css`）；按钮 `rounded-full`、高度 `py-3` 以上。管理后台（只在 PC 用）的 `StickyActions` / `EditorActions` 不在此列
 - 页面里 `position: fixed` 的底栏（输入框、操作按钮条）在 PC 上要加 `lg:left-[var(--sidebar-w)]` 让出侧边栏（展开 14rem、收起 4rem，由 `MainLayout` 写入 CSS 变量；顶栏左侧按钮切换，选择存本机 localStorage），并去掉为手机底部 Tab 预留的高度（`lg:bottom-0`）
 
+- 全屏按钮统一用 `hooks/usePageFullscreen.ts`：容器 `fixed inset-0` 并套 `style={frame}`；手机上自动横屏（钉钉 / 安卓真转，iPhone、微信用 CSS 转 90°）、返回键先退出，不要自己写 `useState` 全屏（只在 PC 用的管理页除外）
+
 ### 界面主题（六套，可切换）
 
 - token 定义：`frontend/src/theme/themes.css`（`[data-ui-theme="warm|tech|ent|ind|mono|dark"]`，默认 D `warm`）；视觉参照 `docs/design/ui-style-demo.html`

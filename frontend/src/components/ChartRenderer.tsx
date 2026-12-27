@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useCallback } from 'react'
+import { useEffect, useRef, useCallback } from 'react'
 import * as echarts from 'echarts/core'
 import { BarChart, LineChart, PieChart, GraphChart } from 'echarts/charts'
 import {
@@ -8,6 +8,7 @@ import {
   GridComponent,
 } from 'echarts/components'
 import { CanvasRenderer } from 'echarts/renderers'
+import { usePageFullscreen } from '../hooks/usePageFullscreen'
 import { useThemeChange } from '../theme'
 import { themedChartOption } from '../utils/chartTheme'
 
@@ -38,7 +39,7 @@ function reviveFunctions(obj: unknown): unknown {
 export default function ChartRenderer({ option }: ChartRendererProps) {
   const containerRef = useRef<HTMLDivElement>(null)
   const chartRef = useRef<echarts.ECharts | null>(null)
-  const [fullscreen, setFullscreen] = useState(false)
+  const { fullscreen, frame, exit, toggle: toggleFullscreen } = usePageFullscreen({ pcNative: false })
 
   // Initialize chart once
   useEffect(() => {
@@ -49,10 +50,11 @@ export default function ChartRenderer({ option }: ChartRendererProps) {
     chartRef.current = chart
     chart.setOption(themedChartOption(reviveFunctions(option) as Record<string, unknown>) as echarts.EChartsCoreOption)
 
-    const onResize = () => chart.resize()
-    window.addEventListener('resize', onResize)
+    // 容器尺寸变化（窗口缩放、进出全屏、手机转屏）时自适应
+    const ro = new ResizeObserver(() => chart.resize())
+    ro.observe(el)
     return () => {
-      window.removeEventListener('resize', onResize)
+      ro.disconnect()
       chart.dispose()
       chartRef.current = null
     }
@@ -64,15 +66,6 @@ export default function ChartRenderer({ option }: ChartRendererProps) {
   }, [option])
   useThemeChange(redraw)
 
-  // Resize chart when toggling fullscreen (container dimensions change)
-  useEffect(() => {
-    // Small delay to let CSS transition / layout complete
-    const timer = setTimeout(() => {
-      chartRef.current?.resize()
-    }, 60)
-    return () => clearTimeout(timer)
-  }, [fullscreen])
-
   // Close fullscreen on Escape key
   useEffect(() => {
     if (!fullscreen) return
@@ -80,12 +73,12 @@ export default function ChartRenderer({ option }: ChartRendererProps) {
       if (e.key === 'Escape') {
         e.preventDefault()
         e.stopPropagation()
-        setFullscreen(false)
+        exit()
       }
     }
     document.addEventListener('keydown', onKey, true)
     return () => document.removeEventListener('keydown', onKey, true)
-  }, [fullscreen])
+  }, [fullscreen, exit])
 
   // Prevent body scroll when fullscreen
   useEffect(() => {
@@ -97,10 +90,6 @@ export default function ChartRenderer({ option }: ChartRendererProps) {
     return () => { document.body.style.overflow = '' }
   }, [fullscreen])
 
-  const toggleFullscreen = useCallback(() => {
-    setFullscreen((v) => !v)
-  }, [])
-
   return (
     <div
       className={
@@ -108,6 +97,7 @@ export default function ChartRenderer({ option }: ChartRendererProps) {
           ? 'fixed inset-0 z-[9999] bg-surface flex flex-col'
           : 'relative w-full h-64 my-2 rounded-lg border border-line bg-surface group'
       }
+      style={frame}
     >
       {/* Fullscreen header */}
       {fullscreen && (
@@ -137,7 +127,7 @@ export default function ChartRenderer({ option }: ChartRendererProps) {
       {!fullscreen && (
         <button
           onClick={toggleFullscreen}
-          className="absolute top-2 right-2 p-1.5 rounded-md bg-surface/80 border border-line text-muted hover:text-fg hover:bg-surface shadow-sm opacity-0 group-hover:opacity-100 transition-opacity"
+          className="absolute top-2 right-2 p-1.5 rounded-md bg-surface/80 border border-line text-muted hover:text-fg hover:bg-surface shadow-sm lg:opacity-0 lg:group-hover:opacity-100 transition-opacity"
           aria-label="全屏查看"
           title="全屏查看"
         >

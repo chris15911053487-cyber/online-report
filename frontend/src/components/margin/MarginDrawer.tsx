@@ -1,7 +1,8 @@
 /** 单品抽屉：逐月明细（两张图 + 指标 × 月份）、单据行、加权价来源。PC 从右侧滑出，手机全屏 */
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { Loader2, X } from 'lucide-react'
 import { Badge, Button, IconButton, KpiCard, Notice, Tabs } from '../../ui'
+import { cn } from '../../ui/classes'
 import { apiFetch } from '../../utils/api'
 import { barMax, barWidth, formatMetric, metricValue, METRICS, SLOT_TOKENS, type Agg, type MarginData, type MarginItem, type Metric } from '../../utils/itemMargin'
 import MarginLines from './MarginLines'
@@ -18,6 +19,8 @@ interface Props {
   picked: boolean
   onToggle: (code: string) => void
   onClose: () => void
+  /** 手机横屏全屏时的外框，抽屉方向与表格一致 */
+  frame?: CSSProperties
 }
 
 function useItemQuery<T>(path: string, cond: MarginCond, itemCode: string) {
@@ -219,12 +222,17 @@ function CostTab({ item, data: d, cond }: { item: MarginItem; data: MarginData; 
   )
 }
 
-export default function MarginDrawer({ item, data, cond, picked, onToggle, onClose }: Props) {
+export default function MarginDrawer({ item, data, cond, picked, onToggle, onClose, frame }: Props) {
   const [tab, setTab] = useState<Tab>('month')
   const ref = useRef<HTMLElement>(null)
   useEffect(() => {
     ref.current?.focus()
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      // 一次 Esc 只关抽屉，不连带退出表格全屏
+      e.preventDefault()
+      onClose()
+    }
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
   }, [onClose])
@@ -237,7 +245,8 @@ export default function MarginDrawer({ item, data, cond, picked, onToggle, onClo
         aria-modal="true"
         aria-label={`单品明细 ${item.code}`}
         onClick={(e) => e.stopPropagation()}
-        className="absolute inset-y-0 right-0 w-full lg:w-[min(1040px,92vw)] bg-surface lg:border-l border-line shadow-2xl flex flex-col safe-bottom focus:outline-none bi-drawer-in"
+        style={frame}
+        className={cn('absolute inset-y-0 right-0 w-full lg:w-[min(1040px,92vw)] bg-surface lg:border-l border-line shadow-2xl flex flex-col safe-bottom focus:outline-none', !frame && 'bi-drawer-in')}
       >
         <header className="flex items-center gap-2 px-4 py-3 border-b border-line">
           <h2 className="flex-1 min-w-0 truncate font-display font-semibold text-fg" title={`${item.code} ${item.name}`}>

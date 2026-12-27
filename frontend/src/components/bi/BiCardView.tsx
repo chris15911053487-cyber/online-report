@@ -189,6 +189,7 @@ export default function BiCardView({ card, filters, queries, filterText, onPick,
           ? 'fixed inset-0 z-[95] bg-surface p-4 lg:p-6 safe-bottom flex flex-col min-w-0'
           : 'bg-surface rounded-2xl border border-line shadow-sm p-4 flex flex-col min-w-0'
       }
+      style={!embedded ? own.frame : undefined}
       aria-label={title}
       aria-modal={(fullscreen && !embedded) || undefined}
       role={fullscreen && !embedded ? 'dialog' : undefined}

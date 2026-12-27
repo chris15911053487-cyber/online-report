@@ -43,6 +43,7 @@ export function SparkTip({ host, months, valuesOf }: { host: RefObject<HTMLEleme
     if (!el) return
     const hide = () => setTip(null)
     const move = (e: PointerEvent) => {
+      if (e.pointerType === 'touch') return
       const sp = (e.target as Element).closest<SVGElement>('[data-spark]')
       if (!sp) return hide()
       const { spark = '', code = '' } = sp.dataset

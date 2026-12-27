@@ -598,7 +598,7 @@ export default function AgentRunView() {
   const [rightTab, setRightTab] = useState<'dashboard' | 'result'>('dashboard')
   const [mobileTab, setMobileTab] = useState<'dashboard' | 'chat'>('dashboard')
   // 看板全屏：同一个容器切换为铺满视口，不卸载（保留筛选与下钻）
-  const { fullscreen: dashFullscreen, toggle: toggleDashFullscreen, exit: exitDashFullscreen } = usePageFullscreen()
+  const { fullscreen: dashFullscreen, frame: dashFrame, toggle: toggleDashFullscreen, exit: exitDashFullscreen } = usePageFullscreen()
   // 页面保活（MainLayout）：切到别的页面时组件仍在，只是隐藏
   const pageVisible = useStore((s) => s.currentView === 'agent-run')
   const dashVisible = pageVisible && (isPc ? rightTab === 'dashboard' : mobileTab === 'dashboard')
@@ -1327,7 +1327,7 @@ export default function AgentRunView() {
 
         {/* 看板（移动端单列）；切走时只隐藏不卸载 */}
         {hasDashboard && currentAgentKey && (
-          <div className={`${dashFullscreen ? `${fullscreenCls} safe-bottom` : 'flex-1 min-h-0'} overflow-y-auto agent-scrollbar`} style={{ display: mobileTab === 'dashboard' ? 'block' : 'none', padding: 16 }}>
+          <div className={`${dashFullscreen ? `${fullscreenCls} safe-bottom` : 'flex-1 min-h-0'} overflow-y-auto agent-scrollbar`} style={{ display: mobileTab === 'dashboard' ? 'block' : 'none', padding: 16, ...dashFrame }}>
             <DashboardPanel agentKey={currentAgentKey} pcMode={false} onPick={handleBiPick} actions={fullscreenBtn} />
           </div>
         )}
