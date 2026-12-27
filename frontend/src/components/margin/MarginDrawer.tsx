@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Loader2, X } from 'lucide-react'
 import { Badge, Button, IconButton, KpiCard, Notice, Tabs } from '../../ui'
 import { apiFetch } from '../../utils/api'
-import { formatMetric, metricValue, METRICS, type Agg, type MarginData, type MarginItem, type Metric } from '../../utils/itemMargin'
+import { barMax, barWidth, formatMetric, metricValue, METRICS, SLOT_TOKENS, type Agg, type MarginData, type MarginItem, type Metric } from '../../utils/itemMargin'
 import MarginLines from './MarginLines'
 import SimpleTable, { type SimpleCol } from './SimpleTable'
 
@@ -48,22 +48,32 @@ const money = (v: number | null) => formatMetric(v, '收入')
 const qty = (v: number | null) => formatMetric(v, '数量')
 const price = (v: number | null) => formatMetric(v, '单位成本')
 
+/** 背景条颜色与抽屉里的折线一致：售价同「收入」，成本同「成本」 */
+const PRICE_TOKEN = SLOT_TOKENS[0]
+const COST_TOKEN = SLOT_TOKENS[1]
+const UNIT_TOKEN: Partial<Record<Metric, string>> = { 单位售价: PRICE_TOKEN, 单位成本: COST_TOKEN }
+
 const lineOf = (item: MarginItem, m: Metric, name: string, slot: number) => ({ name, label: name, slot, vals: item.m.map((x) => metricValue(x, m)) })
 
 function MonthTab({ item, data }: { item: MarginItem; data: MarginData }) {
   const amount = useMemo(() => [lineOf(item, '收入', '收入', 0), lineOf(item, '成本', '成本', 1)], [item])
   const pct = useMemo(() => [lineOf(item, '毛利率 %', '毛利率', 0)], [item])
-  const rows: { label: string; get: (o: Agg | null) => string }[] = useMemo(() => {
-    const of = (m: Metric) => ({ label: m as string, get: (o: Agg | null) => formatMetric(metricValue(o, m), m) })
+  const rows: { label: string; metric?: Metric; get: (o: Agg | null) => string }[] = useMemo(() => {
+    const of = (m: Metric) => ({ label: m as string, metric: m, get: (o: Agg | null) => formatMetric(metricValue(o, m), m) })
     const order: Metric[] = ['数量', '收入', '成本', ...METRICS.filter((m) => !['数量', '收入', '成本'].includes(m))]
-    const list = order.map(of)
+    const list: { label: string; metric?: Metric; get: (o: Agg | null) => string }[] = order.map(of)
     list.splice(2, 0, { label: '其中未开票收入', get: (o) => money(o ? o.accRev : null) })
     return list
   }, [])
+  const max = barMax([item.tot, ...item.m].flatMap((o) => [metricValue(o, '单位售价'), metricValue(o, '单位成本')]))
+  const bar = (r: (typeof rows)[number], o: Agg | null) => {
+    const token = r.metric && UNIT_TOKEN[r.metric]
+    return token && r.metric ? { pct: barWidth(metricValue(o, r.metric), max), token } : null
+  }
   const cols: SimpleCol<(typeof rows)[number]>[] = [
     { key: 'k', label: item.uom ? `指标（数量单位：${item.uom}）` : '指标', render: (r) => r.label },
-    ...data.months.map((m, i) => ({ key: m, label: m, num: true, render: (r: (typeof rows)[number]) => r.get(item.m[i]) })),
-    { key: 'tot', label: '合计', num: true, render: (r) => <b>{r.get(item.tot)}</b> },
+    ...data.months.map((m, i) => ({ key: m, label: m, num: true, render: (r: (typeof rows)[number]) => r.get(item.m[i]), bar: (r: (typeof rows)[number]) => bar(r, item.m[i]) })),
+    { key: 'tot', label: '合计', num: true, render: (r) => <b>{r.get(item.tot)}</b>, bar: (r) => bar(r, item.tot) },
   ]
   return (
     <>
@@ -92,13 +102,14 @@ function DocsTab({ item, cond }: { item: MarginItem; cond: MarginCond }) {
   const { data, error } = useItemQuery<{ rows: DocRow[]; truncated: boolean }>('/item-margin/lines', cond, item.code)
   if (!data) return <Waiting error={error} />
   const agg = (r: DocRow): Agg => ({ qty: r.Qty, rev: r.Rev, cost: r.Cost, accRev: 0, noCost: 0, noPrice: 0 })
+  const max = barMax(data.rows.flatMap((r) => [metricValue(agg(r), '单位售价'), metricValue(agg(r), '单位成本')]))
   const m = (r: DocRow, k: Metric) => formatMetric(metricValue(agg(r), k), k)
   const cols: SimpleCol<DocRow>[] = [
     { key: 'd', label: '日期', render: (r) => r.DocDate },
     { key: 't', label: '单据', render: (r) => r.DocType },
     { key: 'n', label: '单号', render: (r) => r.DocNum },
     { key: 'c', label: '客户', render: (r) => <span title={r.CardCode}>{r.CardName}</span> },
-    ...(['数量', '单位售价', '单位成本', '收入', '成本', '毛利', '毛利率 %'] as Metric[]).map((k) => ({ key: k, label: k, num: true, render: (r: DocRow) => m(r, k) })),
+    ...(['数量', '单位售价', '单位成本', '收入', '成本', '毛利', '毛利率 %'] as Metric[]).map((k) => ({ key: k, label: k, num: true, render: (r: DocRow) => m(r, k), bar: (r: DocRow) => (UNIT_TOKEN[k] ? { pct: barWidth(metricValue(agg(r), k), max), token: UNIT_TOKEN[k] } : null) })),
   ]
   return (
     <>
@@ -147,15 +158,19 @@ function CostTab({ item, data: d, cond }: { item: MarginItem; data: MarginData; 
   const s = data.summary
   if (!s) return <div className="py-12 text-center text-sm text-subtle">这个物料没有库存流水（服务或不管库存的物料），没有加权价。</div>
   const end = d.months[d.months.length - 1]
+  const srcMax = barMax(data.sources.map((r) => r.UnitPrice))
+  const partMax = barMax(data.sources.map((r) => r.Contribution))
+  const lineMax = barMax(data.lines.flatMap((r) => [r.UnitPrice, r.AvgBefore, r.AvgAfter]))
+  const costBar = (v: number | null, max: number, token = COST_TOKEN) => ({ pct: barWidth(v, max), token })
   const srcCols: SimpleCol<CostSource>[] = [
     { key: 't', label: '来源', render: (r) => r.SourceType },
     { key: 'n', label: '单号', render: (r) => r.DocNum },
     { key: 'd', label: '日期', render: (r) => r.DocDate },
     { key: 'p', label: '供应商 / 来源', render: (r) => r.Party },
     { key: 'q', label: '推算剩余数量', num: true, render: (r) => qty(r.RemainQty) },
-    { key: 'u', label: '入库单价', num: true, render: (r) => price(r.UnitPrice) },
+    { key: 'u', label: '入库单价', num: true, render: (r) => price(r.UnitPrice), bar: (r) => costBar(r.UnitPrice, srcMax, PRICE_TOKEN) },
     { key: 's', label: '数量占比', num: true, render: (r) => formatMetric(r.QtyShare == null ? null : r.QtyShare * 100, '%') },
-    { key: 'c', label: '对加权价的贡献', num: true, render: (r) => <b>{price(r.Contribution)}</b> },
+    { key: 'c', label: '对加权价的贡献', num: true, render: (r) => <b>{price(r.Contribution)}</b>, bar: (r) => costBar(r.Contribution, partMax) },
   ]
   const lineCols: SimpleCol<CostLine>[] = [
     { key: 'd', label: '日期', render: (r) => r.DocDate || '以前' },
@@ -163,11 +178,11 @@ function CostTab({ item, data: d, cond }: { item: MarginItem; data: MarginData; 
     { key: 'n', label: '单号', render: (r) => r.DocNum },
     { key: 'p', label: '供应商 / 来源', render: (r) => r.Party },
     { key: 'q', label: '数量', num: true, render: (r) => qty(r.Qty) },
-    { key: 'u', label: '单价', num: true, render: (r) => price(r.UnitPrice) },
+    { key: 'u', label: '单价', num: true, render: (r) => price(r.UnitPrice), bar: (r) => costBar(r.UnitPrice, lineMax, PRICE_TOKEN) },
     { key: 'a', label: '金额', num: true, render: (r) => money(r.Amount) },
     { key: 'k', label: '之后结存', num: true, render: (r) => qty(r.QtyAfter) },
-    { key: 'b', label: '之前加权价', num: true, render: (r) => price(r.AvgBefore) },
-    { key: 'f', label: '之后加权价', num: true, render: (r) => price(r.AvgAfter) },
+    { key: 'b', label: '之前加权价', num: true, render: (r) => price(r.AvgBefore), bar: (r) => costBar(r.AvgBefore, lineMax) },
+    { key: 'f', label: '之后加权价', num: true, render: (r) => price(r.AvgAfter), bar: (r) => costBar(r.AvgAfter, lineMax) },
     {
       key: 'g',
       label: '变化',

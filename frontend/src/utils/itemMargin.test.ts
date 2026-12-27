@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildMargin, changeOf, defaultPicks, formatMetric, lineOption, metricValue, niceTicks, sparkOf, sumAggs, togglePick, warnText, type Picks } from './itemMargin'
+import { barMax, barWidth, buildMargin, changeOf, defaultPicks, formatMetric, lineOption, metricValue, niceTicks, sparkOf, sumAggs, togglePick, warnText, type Picks } from './itemMargin'
 
 const res = {
   months: ['2026-10', '2026-11', '2026-12'],
@@ -37,6 +37,15 @@ describe('汇总', () => {
     expect(formatMetric(27.26214, '单位成本')).toBe('27.2621')
     expect(formatMetric(40.1, '毛利率 %')).toBe('40.10%')
     expect(formatMetric(null, '收入')).toBe('—')
+  })
+})
+
+describe('单元格背景条', () => {
+  it('从 0 起按同一上限算；空、0、负数不画', () => {
+    const max = barMax([20, null, 5, -3])
+    expect(max).toBe(20)
+    expect([20, 5, null, 0, -3].map((v) => barWidth(v, max))).toEqual([100, 25, 0, 0, 0])
+    expect(barWidth(1, barMax([null]))).toBe(0)
   })
 })
 

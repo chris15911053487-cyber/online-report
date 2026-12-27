@@ -118,6 +118,11 @@ export function warnText(t: Agg): string {
   return [t.noCost && `缺成本 ${t.noCost} 行`, t.noPrice && `售价为 0 有 ${t.noPrice} 行`].filter(Boolean).join('；')
 }
 
+/** 单元格背景条的刻度上限：同一组单价共用，长短才能互相比 */
+export const barMax = (vals: (number | null | undefined)[]) => Math.max(0, ...vals.map((v) => v ?? 0))
+/** 背景条长度（占单元格宽度的 %），从 0 起算；没有数、0 和负数不画 */
+export const barWidth = (v: number | null | undefined, max: number) => (v != null && v > 0 && max > 0 ? Math.min(100, Number(((v / max) * 100).toFixed(1))) : 0)
+
 // ─── 对比图勾选 ───────────────────────────────────────────────────────────────
 
 /** 物料编码 → 颜色 / 形状序号；去掉别的物料时不换色 */
