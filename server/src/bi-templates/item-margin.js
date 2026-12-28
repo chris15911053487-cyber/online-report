@@ -261,10 +261,10 @@ SELECT ${NO_ITEM}, N'服务 / 费用类', NULL, NULL, NULL WHERE @itemCode = ${N
     sqlText: `${auditSql(FIRST, NEXT)}\n-- @compute stock-audit`, params: [P_ITEM, P_END, P_SPAN, P_WHS],
     columns: [
       time('DocDate', '过账日期'), time('CreateDate', '系统日期'), dim('DocType', '单据'), attr('DocNum', '单号'), dim('Warehouse', '仓库'), dim('Party', '业务伙伴 / 生产订单'),
-      num('InQty', '入库数量'), num('OutQty', '出库数量'), num('UnitCost', '单位成本', 'price'), num('Amount', '交易金额', 'money'),
+      num('Qty', '交易数量'), num('UnitCost', '单位成本', 'price'), num('Amount', '交易金额', 'money'),
       num('CumQty', '累计数量'), num('CumAmount', '累计金额', 'money'), num('CumPrice', '结存单价', 'price'),
     ],
-    caliberNote: '直接取 SAP 库存流水，按过账日期排；含仓库间调拨（看全部仓库时一出一入抵消）；结存单价 = 累计金额 ÷ 累计数量。第一行是期初结存，最后一行是期末结存。',
+    caliberNote: '直接取 SAP 库存流水，按过账日期排；交易数量入库为正、出库为负；含仓库间调拨（看全部仓库时一出一入抵消）；结存单价 = 累计金额 ÷ 累计数量。第一行是期初结存，最后一行是期末结存。',
     sampleQuestions: ['Y01-002 这个月的库存审计', 'Y01-002 的库存是哪张单变少的？'],
   },
   {
@@ -334,8 +334,8 @@ const oneCharts = [
   {
     chartKey: 'item_stock_audit', label: '库存审计', subtitle: '每笔库存过账和累计结存，同 SAP 库存审计报表；可在上方选仓库', type: 'table', queryKey: 'item_stock_audit',
     encoding: {
-      columns: ['DocDate', 'CreateDate', 'DocType', 'DocNum', 'Warehouse', 'Party', 'InQty', 'OutQty', 'UnitCost', 'Amount', 'CumQty', 'CumAmount', 'CumPrice'],
-      sumMode: 'row', sumColumns: ['InQty', 'OutQty', 'Amount'], searchable: true,
+      columns: ['DocDate', 'CreateDate', 'DocType', 'DocNum', 'Warehouse', 'Party', 'Qty', 'UnitCost', 'Amount', 'CumQty', 'CumAmount', 'CumPrice'],
+      sumMode: 'row', sumColumns: ['Qty', 'Amount'], searchable: true,
       negativeRed: true, barColumns: ['UnitCost', 'CumPrice'], barShared: true, barStyle: 'cell',
     },
     size: { w: 12, h: 4 },

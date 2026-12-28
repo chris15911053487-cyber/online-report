@@ -168,8 +168,8 @@ export interface AuditRow extends AuditBalance {
   DocNum: string
   Warehouse: string
   Party: string
-  InQty: number | null
-  OutQty: number | null
+  /** 交易数量：入库为正、出库为负；只动金额的为空 */
+  Qty: number | null
   UnitCost: number | null
   Amount: number | null
   /** 期初 / 期末结存行 */
@@ -187,7 +187,7 @@ export interface AuditResult {
 /** 首尾加上期初、期末结存；没有流水也没有结存时为空 */
 export function auditTable(d: AuditResult): AuditRow[] {
   if (!d.rows.length && !d.open.CumQty && !d.open.CumAmount) return []
-  const edge = (DocType: string, b: AuditBalance): AuditRow => ({ DocDate: '', CreateDate: '', DocType, DocNum: '', Warehouse: '', Party: '', InQty: null, OutQty: null, UnitCost: null, Amount: null, ...b, edge: true })
+  const edge = (DocType: string, b: AuditBalance): AuditRow => ({ DocDate: '', CreateDate: '', DocType, DocNum: '', Warehouse: '', Party: '', Qty: null, UnitCost: null, Amount: null, ...b, edge: true })
   return [edge('期初结存', d.open), ...d.rows, edge('期末结存', d.close)]
 }
 

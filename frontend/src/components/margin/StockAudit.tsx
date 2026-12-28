@@ -33,8 +33,7 @@ const COLS: AuditCol[] = [
   text('DocNum', '单号'),
   text('Warehouse', '仓库'),
   text('Party', '业务伙伴 / 生产订单'),
-  number('InQty', '入库数量', 'number'),
-  number('OutQty', '出库数量', 'number'),
+  number('Qty', '交易数量', 'number'),
   number('UnitCost', '单位成本', 'price'),
   number('Amount', '交易金额', 'money'),
   number('CumQty', '累计数量', 'number'),
@@ -121,7 +120,7 @@ export default function StockAudit({ item, months }: { item: MarginItem; months:
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
             <KpiCard label="期初结存" value={qty(data.open.CumQty)} unit={item.uom} delta={money(data.open.CumAmount)} />
             <KpiCard label="入库" value={qty(data.inQty)} unit={item.uom} />
-            <KpiCard label="出库" value={qty(data.outQty)} unit={item.uom} delta={money(data.amount, '期间交易金额')} />
+            <KpiCard label="出库" value={qty(0 - data.outQty)} unit={item.uom} delta={money(data.amount, '期间交易金额')} />
             <KpiCard label="期末结存" value={qty(data.close.CumQty)} unit={item.uom} delta={money(data.close.CumAmount)} />
           </div>
           <p className="text-xs text-muted">

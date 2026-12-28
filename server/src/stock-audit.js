@@ -4,6 +4,7 @@
  *
  * - 期初结存 = 起始日以前全部流水之和；区间内按过账日期、过账先后排，逐笔累计；期末结存 = 最后一笔之后
  * - 数量、金额直接取库存流水（OINM），含仓库间调拨：看全部仓库时一出一入抵消，只看一个仓库时影响结存
+ * - 交易数量：入库为正、出库为负
  * - 单位成本 = 交易金额 ÷ 数量；只动金额的（到岸成本、发票价差、重估）没有单位成本
  * - 累计在程序里算，不用窗口函数累加：客户库的 SQL Server 版本可能较低
  */
@@ -11,7 +12,7 @@ const { num, round, isZero, typeName, partyOf } = require('./stock-flow');
 
 const COLUMNS = {
   DocDate: 'nvarchar', CreateDate: 'nvarchar', DocType: 'nvarchar', DocNum: 'nvarchar', Warehouse: 'nvarchar', Party: 'nvarchar',
-  InQty: 'decimal', OutQty: 'decimal', UnitCost: 'decimal', Amount: 'decimal', CumQty: 'decimal', CumAmount: 'decimal', CumPrice: 'decimal',
+  Qty: 'decimal', UnitCost: 'decimal', Amount: 'decimal', CumQty: 'decimal', CumAmount: 'decimal', CumPrice: 'decimal',
 };
 
 /**
@@ -67,7 +68,7 @@ function audit(raw) {
     const dq = inQty - outQty;
     rows.push({
       DocDate: String(r.DocDate || ''), CreateDate: String(r.CreateDate || ''), DocType: typeName(r), DocNum: String(r.DocNum ?? ''), Warehouse: String(r.Warehouse ?? ''), Party: partyOf(r),
-      InQty: isZero(inQty) ? null : round(inQty), OutQty: isZero(outQty) ? null : round(outQty), UnitCost: isZero(dq) ? null : round(value / dq), Amount: round(value, 2),
+      Qty: isZero(dq) ? null : round(dq), UnitCost: isZero(dq) ? null : round(value / dq), Amount: round(value, 2),
       ...balance(qty, amount),
     });
   }
@@ -78,7 +79,7 @@ function audit(raw) {
 function auditTable(raw) {
   const r = audit(raw);
   if (!r.rows.length && isZero(r.open.CumQty) && isZero(r.open.CumAmount)) return [];
-  const edge = (DocType, b) => ({ DocDate: '', CreateDate: '', DocType, DocNum: '', Warehouse: '', Party: '', InQty: null, OutQty: null, UnitCost: null, Amount: null, ...b });
+  const edge = (DocType, b) => ({ DocDate: '', CreateDate: '', DocType, DocNum: '', Warehouse: '', Party: '', Qty: null, UnitCost: null, Amount: null, ...b });
   return [edge('期初结存', r.open), ...r.rows, edge('期末结存', r.close)];
 }
 

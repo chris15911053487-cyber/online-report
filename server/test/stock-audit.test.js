@@ -9,10 +9,10 @@ const row = (TransType, DocDate, qty, TransValue, extra = {}) => ({ IsOpen: 0, T
 test('期初 + 逐笔累计 = 期末', () => {
   const r = audit([open(500, 400, 1000), row(20, '2026-12-01', 100, 1200, { Party: '甲' }), row(15, '2026-12-02', -50, -550), row(69, '2026-12-03', 0, 150)]);
   assert.deepEqual(r.open, { CumQty: 100, CumAmount: 1000, CumPrice: 10 });
-  assert.deepEqual(r.rows.map((x) => [x.DocType, x.InQty, x.OutQty, x.UnitCost, x.Amount, x.CumQty, x.CumAmount, x.CumPrice]), [
-    ['采购收货', 100, null, 12, 1200, 200, 2200, 11],
-    ['销售交货', null, 50, 11, -550, 150, 1650, 11],
-    ['到岸成本', null, null, null, 150, 150, 1800, 12],
+  assert.deepEqual(r.rows.map((x) => [x.DocType, x.Qty, x.UnitCost, x.Amount, x.CumQty, x.CumAmount, x.CumPrice]), [
+    ['采购收货', 100, 12, 1200, 200, 2200, 11],
+    ['销售交货', -50, 11, -550, 150, 1650, 11],
+    ['到岸成本', null, null, 150, 150, 1800, 12],
   ]);
   assert.deepEqual([r.inQty, r.outQty, r.amount, r.close.CumQty, r.close.CumAmount], [100, 50, 800, 150, 1800]);
 });
