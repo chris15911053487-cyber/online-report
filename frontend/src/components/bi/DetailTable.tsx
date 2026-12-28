@@ -217,7 +217,7 @@ export default function DetailTable({ rows, columns, encoding, semantics, onRow,
                 {columns.map((c, i) => (
                   <td
                     key={c.column}
-                    className={`bg-surface-2 border-t border-line px-2.5 py-1.5 whitespace-nowrap font-medium ${i === 0 ? sticky0 : ''} ${c.column in totals ? 'text-right tabular-nums text-fg' : 'text-muted'}`}
+                    className={`bg-surface-2 border-t border-line px-2.5 py-1.5 whitespace-nowrap font-medium ${i === 0 ? sticky0 : ''} ${c.column in totals ? `text-right tabular-nums ${encoding.negativeRed && totals[c.column] < 0 ? 'text-danger' : 'text-fg'}` : 'text-muted'}`}
                   >
                     {c.column in totals ? formatValue(totals[c.column], cellFormat(c)) : i === 0 ? (filtered ? '合计（筛选后）' : '合计') : ''}
                   </td>

@@ -30,6 +30,8 @@ test('单品毛利模板：查询、图表、看板都通过保存时的校验',
   assert.equal(enc.columns.find((c) => c.column === 'ItemName').subColumn, 'Spec');
   const drill = charts.get('item_month_table').drill[0].encoding;
   assert.equal(drill.barStyle, 'cell');
+  // 数字卡和数据表的负数都标红
+  for (const c of charts.values()) if (c.type === 'kpi' || (c.type === 'table' && !c.encoding.record)) assert.equal(c.encoding.negativeRed, true, c.chartKey);
   // 单品明细最上面是物料信息
   assert.equal(r.value.cards.find((c) => c.tab === '单品明细').chartKey, 'item_info');
   assert.deepEqual(charts.get('item_info').encoding.record, { title: 'ItemName' });

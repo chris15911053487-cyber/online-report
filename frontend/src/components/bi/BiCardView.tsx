@@ -357,6 +357,8 @@ function RecordCard({ title, titleColumn, columns, row, loading, error, onRetry 
 }
 
 /** KPI 的补充信息：较对比期的涨跌 + 说明文字 */
+const kpiTone = (enc: BiCard['encoding'], v: unknown) => (enc.negativeRed && (toNumber(v) ?? 0) < 0 ? 'text-danger' : 'text-fg')
+
 function KpiMeta({ enc, row }: { enc: BiCard['encoding']; row: BiRow }) {
   const value = enc.value ? row[enc.value] : undefined
   const prev = enc.compare ? row[enc.compare] : undefined
@@ -401,7 +403,7 @@ function KpiRow({ title, caliber, enc, row, loading, stale, error, onRetry, onCl
   const body = (
     <span className="flex-1 min-w-0 flex flex-wrap items-center gap-x-4 gap-y-0.5">
       {name}
-      <span className="num w-[5.5rem] shrink-0 text-right text-[20px] font-semibold leading-tight text-fg">
+      <span className={`num w-[5.5rem] shrink-0 text-right text-[20px] font-semibold leading-tight ${kpiTone(enc, value)}`}>
         {row ? formatValue(value, enc, { withUnit: false }) : loading ? <span className="inline-block h-5 w-12 rounded bg-surface-2 animate-pulse align-middle" /> : '—'}
         {row && enc.unit && enc.format !== 'percent' && <span className="ml-1 text-[12px] font-normal text-subtle">{enc.unit}</span>}
       </span>
@@ -430,7 +432,7 @@ function KpiBody({ title, enc, row, onClick, clickable }: { title: string; enc: 
   const value = enc.value ? row[enc.value] : undefined
   const body = (
     <>
-      <div className="num text-[26px] font-semibold text-fg leading-tight">
+      <div className={`num text-[26px] font-semibold leading-tight ${kpiTone(enc, value)}`}>
         {formatValue(value, enc, { withUnit: false })}
         {enc.unit && enc.format !== 'percent' && <span className="text-[13px] font-normal text-subtle ml-1">{enc.unit}</span>}
       </div>
@@ -585,7 +587,7 @@ function TableBody({
               {cols.map((c, i) => (
                 <td
                   key={c.column}
-                  className={`bg-surface-2 border-t border-line px-2.5 py-1.5 whitespace-nowrap font-medium ${c.column in totals ? 'text-right tabular-nums text-fg' : 'text-muted'}`}
+                  className={`bg-surface-2 border-t border-line px-2.5 py-1.5 whitespace-nowrap font-medium ${c.column in totals ? `text-right tabular-nums ${encoding.negativeRed && totals[c.column] < 0 ? 'text-danger' : 'text-fg'}` : 'text-muted'}`}
                 >
                   {c.column in totals ? formatValue(totals[c.column], cellFormat(c)) : i === 0 ? (truncated ? '合计（已显示的行）' : '合计') : ''}
                 </td>

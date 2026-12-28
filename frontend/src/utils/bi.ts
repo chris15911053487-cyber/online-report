@@ -75,6 +75,7 @@ export interface BiEncoding {
   /** 数据条画法：cell = 画成单元格背景（各列不同色，数字靠右，不占额外宽度）；不写 = 条在左、数字在条末端 */
   barStyle?: 'cell'
   /** 表格：负数标红 */
+  /** 表格（含合计行）、数字卡：负数标红 */
   negativeRed?: boolean
   /** 明细面板：合计上方按 column 的正负分开小计；全是正数时不显示。ratios = 按分子合计 ÷ 分母合计算的列 */
   splitTotals?: BiSplitTotals

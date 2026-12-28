@@ -179,7 +179,7 @@ export default function ItemMarginView() {
   const opened = data?.items.find((x) => x.code === openCode)
 
   // 手机两列时千万级金额放得下
-  const kpi = (m: Metric) => <span className="text-lg sm:text-[22px]">{formatMetric(metricValue(data!.all.tot, m), m)}</span>
+  const kpi = (m: Metric) => <span className={`text-lg sm:text-[22px] ${(metricValue(data!.all.tot, m) ?? 0) < 0 ? 'text-danger' : ''}`}>{formatMetric(metricValue(data!.all.tot, m), m)}</span>
   const noCostItems = data?.items.filter((x) => x.tot.noCost > 0).length ?? 0
   const hasNoItem = !!data?.items.some((x) => x.code === NO_ITEM)
 

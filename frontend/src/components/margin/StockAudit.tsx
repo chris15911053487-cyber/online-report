@@ -97,8 +97,9 @@ export default function StockAudit({ item, months }: { item: MarginItem; months:
     }
   }
 
-  const qty = (v: number) => formatMetric(v, '数量')
-  const money = (v: number) => `金额 ${formatMetric(v, '收入')}`
+  const red = (v: number, s: string) => (v < 0 ? <span className="text-danger">{s}</span> : s)
+  const qty = (v: number) => red(v, formatMetric(v, '数量'))
+  const money = (v: number, label = '金额') => <>{label} {red(v, formatMetric(v, '收入'))}</>
   return (
     <>
       <div className="grid grid-cols-2 sm:grid-cols-[1fr_1fr_1fr_auto] gap-2.5 items-end">
@@ -120,7 +121,7 @@ export default function StockAudit({ item, months }: { item: MarginItem; months:
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
             <KpiCard label="期初结存" value={qty(data.open.CumQty)} unit={item.uom} delta={money(data.open.CumAmount)} />
             <KpiCard label="入库" value={qty(data.inQty)} unit={item.uom} />
-            <KpiCard label="出库" value={qty(data.outQty)} unit={item.uom} delta={`期间交易金额 ${formatMetric(data.amount, '收入')}`} />
+            <KpiCard label="出库" value={qty(data.outQty)} unit={item.uom} delta={money(data.amount, '期间交易金额')} />
             <KpiCard label="期末结存" value={qty(data.close.CumQty)} unit={item.uom} delta={money(data.close.CumAmount)} />
           </div>
           <p className="text-xs text-muted">

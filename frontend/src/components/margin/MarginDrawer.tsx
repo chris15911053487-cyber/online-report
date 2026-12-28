@@ -1,5 +1,5 @@
 /** 单品抽屉：逐月明细（两张图 + 指标 × 月份）、单据行、库存审计。PC 从右侧滑出，手机全屏 */
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { Loader2, X } from 'lucide-react'
 import { Badge, Button, IconButton, Notice, Tabs } from '../../ui'
 import { cn } from '../../ui/classes'
@@ -48,7 +48,6 @@ const Waiting = ({ error }: { error?: string }) =>
     </div>
   )
 const H = ({ children }: { children: React.ReactNode }) => <h3 className="font-semibold text-sm text-fg mt-1">{children}</h3>
-const money = (v: number | null) => formatMetric(v, '收入')
 
 /** 背景条颜色与抽屉里的折线一致：售价同「收入」，成本同「成本」 */
 const PRICE_TOKEN = SLOT_TOKENS[0]
@@ -57,14 +56,17 @@ const UNIT_TOKEN: Partial<Record<Metric, string>> = { 单位售价: PRICE_TOKEN,
 
 const lineOf = (item: MarginItem, m: Metric, name: string, slot: number) => ({ name, label: name, slot, vals: item.m.map((x) => metricValue(x, m)) })
 
+/** 负数标红 */
+const redNeg = (v: number | null, m: Metric): ReactNode => (v != null && v < 0 ? <span className="text-danger">{formatMetric(v, m)}</span> : formatMetric(v, m))
+
 function MonthTab({ item, data }: { item: MarginItem; data: MarginData }) {
   const amount = useMemo(() => [lineOf(item, '收入', '收入', 0), lineOf(item, '成本', '成本', 1)], [item])
   const pct = useMemo(() => [lineOf(item, '毛利率 %', '毛利率', 0)], [item])
-  const rows: { label: string; metric?: Metric; get: (o: Agg | null) => string }[] = useMemo(() => {
-    const of = (m: Metric) => ({ label: m as string, metric: m, get: (o: Agg | null) => formatMetric(metricValue(o, m), m) })
+  const rows: { label: string; metric?: Metric; get: (o: Agg | null) => ReactNode }[] = useMemo(() => {
+    const of = (m: Metric) => ({ label: m as string, metric: m, get: (o: Agg | null) => redNeg(metricValue(o, m), m) })
     const order: Metric[] = ['数量', '收入', '成本', ...METRICS.filter((m) => !['数量', '收入', '成本'].includes(m))]
-    const list: { label: string; metric?: Metric; get: (o: Agg | null) => string }[] = order.map(of)
-    list.splice(2, 0, { label: '其中未开票收入', get: (o) => money(o ? o.accRev : null) })
+    const list: { label: string; metric?: Metric; get: (o: Agg | null) => ReactNode }[] = order.map(of)
+    list.splice(2, 0, { label: '其中未开票收入', get: (o) => redNeg(o ? o.accRev : null, '收入') })
     return list
   }, [])
   const max = barMax([item.tot, ...item.m].flatMap((o) => [metricValue(o, '单位售价'), metricValue(o, '单位成本')]))
@@ -109,7 +111,7 @@ function DocsTab({ item, cond }: { item: MarginItem; cond: MarginCond }) {
   const m = (r: DocRow, k: Metric) => {
     if (r.DocDate === '合计' && isUnit(k)) return ''
     const v = r.DocDate === '合计' && isPct(k) ? metricValue({ ...zeroAgg(), rev: r.Rev, cost: r.Cost }, k) : docMetric(r, k)
-    return v != null && v < 0 ? <span className="text-danger">{formatMetric(v, k)}</span> : formatMetric(v, k)
+    return redNeg(v, k)
   }
   const footRow = (label: string, x: DocAmount): DocRow => ({ ...x, DocDate: label, DocType: '', DocNum: null, CardCode: '', CardName: '' })
   const foot = data.rows.length ? [...docSplit(data.rows).map((x) => footRow(x.label, x)), footRow('合计', docSum(data.rows))] : []

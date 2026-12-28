@@ -486,7 +486,7 @@ export function cleanEncoding(type: BiCardType, enc: BiEncoding): BiEncoding {
   const out: BiEncoding = {}
   const keep: (keyof BiEncoding)[] =
     type === 'kpi'
-      ? ['value', 'compare', 'label', 'format', 'unit', 'scale', 'trend']
+      ? ['value', 'compare', 'label', 'format', 'unit', 'scale', 'trend', 'negativeRed']
       : type === 'table'
         ? ['columns', 'dimension', 'deltaColumns', 'trend', 'barColumns', 'barShared', 'barStyle', 'negativeRed', 'splitTotals', 'searchable', 'selectFilter', 'list', 'record', 'sumMode', 'sumColumns']
         : type === 'waterfall'

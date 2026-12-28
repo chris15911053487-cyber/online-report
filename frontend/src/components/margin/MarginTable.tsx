@@ -296,7 +296,7 @@ export default function MarginTable({ data, metric, picked, onToggle, onOpen, fs
             <tfoot>
               <tr>
                 {cols.map((c, i) => (
-                  <td key={c.key} style={frozenStyle(i, isPc)} className={cn('sticky bottom-0 bg-surface-2 border-t border-line px-2.5 py-2 font-semibold text-fg whitespace-nowrap', isFrozen(i, isPc) ? 'z-[3]' : 'z-[2]', i === (isPc ? 2 : 0) && 'border-r', c.kind === 'num' && 'text-right num')}>
+                  <td key={c.key} style={frozenStyle(i, isPc)} className={cn('sticky bottom-0 bg-surface-2 border-t border-line px-2.5 py-2 font-semibold whitespace-nowrap', c.kind === 'num' && Number(c.value(total)) < 0 ? 'text-danger' : 'text-fg', isFrozen(i, isPc) ? 'z-[3]' : 'z-[2]', i === (isPc ? 2 : 0) && 'border-r', c.kind === 'num' && 'text-right num')}>
                     {c.key === 'code' ? '合计' : c.kind === 'num' && !isUnit(c.key === 'chg' ? metric : c.metric) ? cellText(c, c.value(total), metric) : ''}
                   </td>
                 ))}

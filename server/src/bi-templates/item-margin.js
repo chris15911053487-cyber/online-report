@@ -275,7 +275,7 @@ SELECT ${NO_ITEM}, N'服务 / 费用类', NULL, NULL, NULL WHERE @itemCode = ${N
 ].map((q) => ({ cacheSecs: 300, roles: [], enabled: true, ...q }));
 
 const kpi = (chartKey, label, queryKey, value, labelCol) => ({
-  chartKey, label, type: 'kpi', queryKey, encoding: { value, ...(labelCol ? { label: labelCol } : {}) }, size: { w: 3, h: 1 },
+  chartKey, label, type: 'kpi', queryKey, encoding: { value, negativeRed: true, ...(labelCol ? { label: labelCol } : {}) }, size: { w: 3, h: 1 },
 });
 const moneyChart = (chartKey, label, queryKey) => ({
   chartKey, label, type: 'bar', queryKey, encoding: { dimension: 'SaleMonth', values: ['Rev', 'Cost', 'Margin'] }, size: { w: 6, h: 2 },
@@ -297,7 +297,7 @@ const allCharts = [
         'ItemCode', { column: 'ItemName', subColumn: 'Spec' }, { column: 'Trend', format: 'spark' }, 'Rev', 'Cost', 'Margin', 'MarginPct', 'Qty', 'UnitPrice', 'UnitCost',
         ...MONTHS.map((k) => ({ column: `M${k}`, labelColumn: `L${k}` })), 'NoCost',
       ],
-      searchable: true, selectFilter: { filter: 'itemCode', column: 'ItemCode', tab: ONE },
+      negativeRed: true, searchable: true, selectFilter: { filter: 'itemCode', column: 'ItemCode', tab: ONE },
     },
     size: { w: 12, h: 4 },
   },
@@ -317,7 +317,7 @@ const oneCharts = [
   { chartKey: 'item_month_unit', label: '单位售价与单位成本', type: 'line', queryKey: 'item_margin_monthly', encoding: { dimension: 'SaleMonth', values: ['UnitPrice', 'UnitCost'] }, size: { w: 6, h: 2 } },
   {
     chartKey: 'item_month_table', label: '逐月明细', subtitle: '点一行看当月的单据；单位售价、单位成本只算卖出的，不含退货', type: 'table', queryKey: 'item_margin_monthly',
-    encoding: { columns: ['SaleMonth', 'Qty', 'Rev', 'AccRev', 'Cost', 'Margin', 'MarginPct', 'UnitPrice', 'UnitCost'], ...UNIT_BARS },
+    encoding: { columns: ['SaleMonth', 'Qty', 'Rev', 'AccRev', 'Cost', 'Margin', 'MarginPct', 'UnitPrice', 'UnitCost'], ...UNIT_BARS, negativeRed: true },
     drill: [{
       queryKey: 'item_sale_lines', label: '销售单据', type: 'table', bind: { endMonth: 'SaleMonth' }, params: { months: 1 },
       encoding: {
@@ -336,7 +336,7 @@ const oneCharts = [
     encoding: {
       columns: ['DocDate', 'CreateDate', 'DocType', 'DocNum', 'Warehouse', 'Party', 'InQty', 'OutQty', 'UnitCost', 'Amount', 'CumQty', 'CumAmount', 'CumPrice'],
       sumMode: 'row', sumColumns: ['InQty', 'OutQty', 'Amount'], searchable: true,
-      barColumns: ['UnitCost', 'CumPrice'], barShared: true, barStyle: 'cell',
+      negativeRed: true, barColumns: ['UnitCost', 'CumPrice'], barShared: true, barStyle: 'cell',
     },
     size: { w: 12, h: 4 },
   },

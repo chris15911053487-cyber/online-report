@@ -275,7 +275,7 @@ function normalizeEncoding(input, type, where) {
     if (e.barStyle !== 'cell') return fail(`${where} encoding.barStyle 须为 cell，不写为条 + 数字`);
     if (type === 'table') out.barStyle = 'cell';
   }
-  if (e.negativeRed && type === 'table') out.negativeRed = true;
+  if (e.negativeRed && (type === 'table' || type === 'kpi')) out.negativeRed = true;
   // 明细面板合计上方按某列正负分开小计（如卖出 / 退货）；ratios：小计行里按「分子合计 ÷ 分母合计」算的列
   if (e.splitTotals != null && type === 'table') {
     const s = e.splitTotals;
