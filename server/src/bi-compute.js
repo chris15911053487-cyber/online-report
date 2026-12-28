@@ -7,14 +7,14 @@
 const { BiParamError } = require('./bi-params');
 const kit = require('./kit-explode');
 const cost = require('./cost-trace');
+const stock = require('./stock-audit');
 
 /** 名称 → { columns: { 列名: 数据库类型 }, run(rows, params) → rows } */
 const PROCESSORS = {
   'kit-summary': { columns: kit.SUMMARY_COLUMNS, run: (rows, params) => [kit.summarize(rows, params.itemCode)] },
   'kit-lines': { columns: kit.LINE_COLUMNS, run: (rows, params) => kit.explodeLines(rows, params.itemCode) },
   'cost-summary': { columns: cost.SUMMARY_COLUMNS, run: (rows) => cost.summarize(rows) },
-  'cost-lines': { columns: cost.LINE_COLUMNS, run: (rows, params) => cost.lines(rows, params) },
-  'cost-sources': { columns: cost.SOURCE_COLUMNS, run: (rows) => cost.composition(rows) },
+  'stock-audit': { columns: stock.COLUMNS, run: (rows) => stock.auditTable(rows) },
 };
 
 /** 算法要用全部明细，不受看板 / 试运行的限行影响 */

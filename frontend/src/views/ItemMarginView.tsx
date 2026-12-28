@@ -305,7 +305,7 @@ export default function ItemMarginView() {
                 />
               </div>
               <span className="text-xs text-muted">
-                勾选物料放进上面的对比图（最多 {MAX_PICK} 个），<span className="hidden lg:inline">双击</span><span className="lg:hidden">点</span>一行看这个物料的逐月明细、单据和加权价来源。
+                勾选物料放进上面的对比图（最多 {MAX_PICK} 个），<span className="hidden lg:inline">双击</span><span className="lg:hidden">点</span>一行看这个物料的逐月明细、单据和库存审计。
               </span>
             </div>
             <MarginTable data={data} metric={metric} picked={picked} onToggle={toggle} onOpen={openItem} fs={fs} />

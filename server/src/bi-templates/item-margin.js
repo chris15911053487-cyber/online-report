@@ -7,8 +7,10 @@
  * - 成本 = SAP 实际过账的库存成本（OINM.TransValue）：基于交货开的发票取原交货行的成本；直接开票取发票自己的出库；
  *   预留发票取后来交货的成本；不动库存的贷项（只退钱）没有成本
  * - 数量折算为库存单位；已取消的单据和取消单都不算；手工关闭、不会再开票的交货不计收入，成本照算
- * - 加权价来源由 src/cost-trace.js 逐笔推算库存流水（全部仓库合并，不含调拨）
+ * - 月底加权价由 src/cost-trace.js 累加库存流水（全部仓库合并，不含调拨）；库存审计见 src/stock-audit.js（含调拨，可选仓库）
  */
+const { auditSql } = require('../stock-audit');
+
 const TODAY_MONTH = '$thisMonth';
 const END = "CAST(@endMonth + '-01' AS date)";
 const FIRST = `DATEADD(MONTH, 1 - CAST(@months AS int), ${END})`;
@@ -28,6 +30,8 @@ const P_MONTHS = { name: 'months', type: 'number', label: '连续月数', requir
 const P_SPAN = { name: 'months', type: 'number', label: '连续月数', required: true, default: 6, min: 1, max: 12 };
 const P_METRIC = { name: 'metric', type: 'string', label: '月份列显示', required: true, default: 'margin', options: METRICS };
 const P_ITEM = { name: 'itemCode', type: 'string', label: '物料编码', required: true };
+const WHS_OPTIONS = { queryKey: 'audit_warehouses', valueColumn: 'WhsCode', labelColumn: 'WhsName' };
+const P_WHS = { name: 'whs', type: 'string', label: '仓库', required: false, optionsQuery: WHS_OPTIONS };
 
 const attr = (column, label) => ({ column, label, role: 'attr' });
 const dim = (column, label) => ({ column, label, role: 'dimension' });
@@ -134,7 +138,7 @@ const trendSql = MONTHS.map((k) => {
 }).join(' + ');
 
 /** 库存流水：相邻的普通出库合并成一行（不影响结果，行数少很多）；顺序 = 过账先后 */
-const flowSql = (compute) => `WITH F AS (
+const flowSql = `WITH F AS (
   SELECT M.TransNum, M.TransType, CONVERT(char(10), M.DocDate, 120) AS DocDate, CONVERT(nvarchar(50), M.BASE_REF) AS DocNum, M.CardName AS Party,
     M.CreatedBy, M.DocLineNum, M.InQty, M.OutQty, M.TransValue,
     CASE WHEN M.TransType IN (13, 15, 60) AND M.OutQty > 0 THEN 1 ELSE 0 END AS IsOut
@@ -155,8 +159,9 @@ const flowSql = (compute) => `WITH F AS (
 )
 SELECT X.TransType, X.DocDate, X.DocNum, X.Party, X.WorkOrder, X.InQty, X.OutQty, X.TransValue, I.EvalSystem, I.AvgPrice AS SapAvg
 FROM X INNER JOIN OITM I ON I.ItemCode = @itemCode
-ORDER BY X.TransNum${compute ? `\n-- @compute ${compute}` : ''}`;
-const FLOW_NOTE = '按库存流水逐笔推算，全部仓库合并，不含仓库间调拨；加权价 = 结存金额 ÷ 结存数量。';
+ORDER BY X.TransNum
+-- @compute cost-summary`;
+const FLOW_NOTE = '按库存流水累加，全部仓库合并，不含仓库间调拨；加权价 = 结存金额 ÷ 结存数量。';
 
 const queries = [
   {
@@ -229,7 +234,7 @@ FROM Ev E ORDER BY E.DocDate DESC, E.DocNum DESC`,
   },
   {
     queryKey: 'item_cost_now', label: '物料加权价', description: '某个物料截止月底的加权价、结存数量和金额、最近入库价',
-    sqlText: flowSql('cost-summary'), params: [P_ITEM, P_END],
+    sqlText: flowSql, params: [P_ITEM, P_END],
     columns: [
       num('AvgPrice', '加权价', 'price'), num('Qty', '结存数量'), num('Amount', '结存金额', 'money'), num('SapAvg', 'SAP 现在的物料成本', 'price'),
       dim('Method', '计价方法'), num('LastPrice', '最近入库价', 'price'), attr('NowText', '说明'),
@@ -237,23 +242,20 @@ FROM Ev E ORDER BY E.DocDate DESC, E.DocNum DESC`,
     caliberNote: FLOW_NOTE, sampleQuestions: ['Y01-002 现在的加权价是多少？'],
   },
   {
-    queryKey: 'item_cost_lines', label: '加权价变动过程', description: '某个物料每笔入库、到岸成本、发票价差、重估前后的加权价，看哪张单把价格拉高或拉低',
-    sqlText: flowSql('cost-lines'), params: [P_ITEM, P_END, P_MONTHS],
+    queryKey: 'item_stock_audit', label: '库存审计', description: '某个物料的库存过账逐笔明细：期初结存、每笔入库 / 出库 / 金额调整后的累计数量和累计金额、期末结存（同 SAP 库存审计报表）',
+    sqlText: `${auditSql(FIRST, NEXT)}\n-- @compute stock-audit`, params: [P_ITEM, P_END, P_SPAN, P_WHS],
     columns: [
-      time('DocDate', '日期'), dim('SourceType', '来源'), attr('DocNum', '单号'), dim('Party', '供应商 / 来源'), num('Qty', '数量'), num('UnitPrice', '单价', 'price'),
-      num('Amount', '金额', 'money'), num('QtyAfter', '之后结存'), num('AvgBefore', '之前加权价', 'price'), num('AvgAfter', '之后加权价', 'price'), num('AvgChange', '加权价变化', 'price'),
+      time('DocDate', '过账日期'), time('CreateDate', '系统日期'), dim('DocType', '单据'), attr('DocNum', '单号'), dim('Warehouse', '仓库'), dim('Party', '业务伙伴 / 生产订单'),
+      num('InQty', '入库数量'), num('OutQty', '出库数量'), num('UnitCost', '单位成本', 'price'), num('Amount', '交易金额', 'money'),
+      num('CumQty', '累计数量'), num('CumAmount', '累计金额', 'money'), num('CumPrice', '结存单价', 'price'),
     ],
-    caliberNote: `${FLOW_NOTE} 普通出库不改变加权价，不列出；所选月份以前的合成一行「期初结存」。`, sampleQuestions: ['Y01-002 的加权价是被哪张收货单拉高的？'],
+    caliberNote: '直接取 SAP 库存流水，按过账日期排；含仓库间调拨（看全部仓库时一出一入抵消）；结存单价 = 累计金额 ÷ 累计数量。第一行是期初结存，最后一行是期末结存。',
+    sampleQuestions: ['Y01-002 这个月的库存审计', 'Y01-002 的库存是哪张单变少的？'],
   },
   {
-    queryKey: 'item_cost_sources', label: '加权价构成（推算）', description: '某个物料截止月底的加权价由哪些入库单构成，各占多少',
-    sqlText: flowSql('cost-sources'), params: [P_ITEM, P_END],
-    columns: [
-      dim('SourceType', '来源'), attr('DocNum', '单号'), time('DocDate', '日期'), dim('Party', '供应商 / 来源'), num('RemainQty', '推算剩余数量'), num('UnitPrice', '单价', 'price'),
-      num('Amount', '金额', 'money'), num('QtyShare', '数量占比', 'percent'), num('Contribution', '对加权价的贡献', 'price'),
-    ],
-    caliberNote: `${FLOW_NOTE} 移动平均不记录出的是哪一批，这里按每次出库各来源同比例减少推算；各来源的贡献相加 = 加权价。`,
-    sampleQuestions: ['Y01-002 的加权价由哪些入库单构成？'],
+    queryKey: 'audit_warehouses', label: '仓库清单', description: '库存审计的仓库下拉选项',
+    sqlText: "SELECT W.WhsCode, W.WhsCode + N' ' + ISNULL(W.WhsName, N'') AS WhsName FROM OWHS W ORDER BY W.WhsCode", params: [],
+    columns: [attr('WhsCode', '仓库编码'), dim('WhsName', '仓库')], sampleQuestions: [],
   },
 ].map((q) => ({ cacheSecs: 300, roles: [], enabled: true, ...q }));
 
@@ -274,7 +276,7 @@ const allCharts = [
   moneyChart('margin_month_amount', '收入 / 成本 / 毛利', 'margin_monthly'),
   { chartKey: 'margin_month_pct', label: '毛利率走势', type: 'line', queryKey: 'margin_monthly', encoding: { dimension: 'SaleMonth', value: 'MarginPct' }, size: { w: 6, h: 2 } },
   {
-    chartKey: 'margin_items', label: '单品毛利', subtitle: '点一行看这个物料的逐月明细和加权价来源；月份列和走势显示上方选的指标', type: 'table', queryKey: 'margin_items',
+    chartKey: 'margin_items', label: '单品毛利', subtitle: '点一行看这个物料的逐月明细和库存审计；月份列和走势显示上方选的指标', type: 'table', queryKey: 'margin_items',
     encoding: {
       columns: [
         'ItemCode', 'ItemName', { column: 'Trend', format: 'spark' }, 'Rev', 'Cost', 'Margin', 'MarginPct', 'Qty', 'UnitPrice', 'UnitCost',
@@ -302,13 +304,11 @@ const oneCharts = [
     size: { w: 12, h: 2 },
   },
   {
-    chartKey: 'item_cost_sources', label: '加权价由哪些单子构成（推算）', subtitle: '贡献相加 = 月底加权价；出库按各来源同比例减少推算', type: 'table', queryKey: 'item_cost_sources',
-    encoding: { columns: ['SourceType', 'DocNum', 'DocDate', 'Party', 'RemainQty', 'UnitPrice', 'QtyShare', 'Contribution'], sumMode: 'row', sumColumns: ['RemainQty', 'Contribution'] },
-    size: { w: 12, h: 3 },
-  },
-  {
-    chartKey: 'item_cost_lines', label: '加权价变动过程', subtitle: '每笔入库前后的加权价，新的在前', type: 'table', queryKey: 'item_cost_lines',
-    encoding: { columns: ['DocDate', 'SourceType', 'DocNum', 'Party', 'Qty', 'UnitPrice', 'Amount', 'QtyAfter', 'AvgBefore', 'AvgAfter', 'AvgChange'], deltaColumns: ['AvgChange'], trend: 'up-bad' },
+    chartKey: 'item_stock_audit', label: '库存审计', subtitle: '每笔库存过账和累计结存，同 SAP 库存审计报表；可在上方选仓库', type: 'table', queryKey: 'item_stock_audit',
+    encoding: {
+      columns: ['DocDate', 'CreateDate', 'DocType', 'DocNum', 'Warehouse', 'Party', 'InQty', 'OutQty', 'UnitCost', 'Amount', 'CumQty', 'CumAmount', 'CumPrice'],
+      sumMode: 'row', sumColumns: ['InQty', 'OutQty', 'Amount'], searchable: true,
+    },
     size: { w: 12, h: 4 },
   },
 ];
@@ -318,12 +318,13 @@ function buildDashboard() {
   return {
     dashboardKey: 'item_margin',
     label: '单品毛利走势',
-    description: '每个物料近几个月的收入、成本、毛利；点一个物料看单位成本和加权价由哪些入库单来',
+    description: '每个物料近几个月的收入、成本、毛利；点一个物料看单位成本和库存审计',
     filters: [
       { name: 'endMonth', label: '截止月份', type: 'month', default: TODAY_MONTH },
       { name: 'months', label: '连续月数', type: 'select', default: 6, options: MONTH_OPTIONS },
       { name: 'metric', label: '月份列显示', type: 'select', default: 'margin', options: METRICS },
       { name: 'itemCode', label: '单品（物料编码）', type: 'string' },
+      { name: 'whs', label: '库存审计的仓库', type: 'select', optionsQuery: WHS_OPTIONS },
     ],
     cards: [...allCharts.map((c) => ({ chartKey: c.chartKey, tab: ALL })), ...oneCharts.map((c) => ({ chartKey: c.chartKey, tab: ONE }))],
     homeRoles: ['admin'],
@@ -332,5 +333,8 @@ function buildDashboard() {
   };
 }
 
+/** 旧版有、现在不用的定义：安装脚本加 --force 时，没有别处引用就删掉 */
+const retired = ['item_cost_sources', 'item_cost_lines'];
+
 // 独立页面「单品毛利分析」（src/item-margin.js）共用同一套取数，保证两边口径一致
-module.exports = { queries, charts, buildDashboard, eventsCte, flowSql, FIRST, NEXT, NO_ITEM, P_END, P_ITEM };
+module.exports = { queries, charts, retired, buildDashboard, eventsCte, FIRST, NO_ITEM, P_END, P_ITEM };

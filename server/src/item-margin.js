@@ -2,12 +2,12 @@
  * 工作台菜单「单品毛利分析」的取数（路由 routes/item-margin.js，前端 views/ItemMarginView.tsx）。
  *
  * 收入 / 成本口径与看板模板「单品毛利走势」共用同一段 SQL（bi-templates/item-margin.js 的 eventsCte），
- * 加权价来源共用 cost-trace.js。这里返回「物料 × 月份」的全部明细，合计、毛利率、单价都由页面汇总。
+ * 库存审计共用 stock-audit.js。这里返回「物料 × 月份」的全部明细，合计、毛利率、单价都由页面汇总。
  */
 const { sql } = require('./db');
 const { BiParamError, resolveParams } = require('./bi-params');
-const { eventsCte, flowSql, FIRST, NO_ITEM, P_END, P_ITEM } = require('./bi-templates/item-margin');
-const cost = require('./cost-trace');
+const { eventsCte, FIRST, NO_ITEM, P_END, P_ITEM } = require('./bi-templates/item-margin');
+const { auditSql, audit } = require('./stock-audit');
 
 const MAX_MONTHS = 36;
 const MAX_TOKENS = 50;
@@ -120,8 +120,7 @@ async function runQuery(pool, { text, params = [] }, input) {
   const request = pool.request();
   const t = Number(process.env.BI_QUERY_TIMEOUT_MS);
   request.timeout = Number.isFinite(t) && t >= 1000 ? Math.floor(t) : 30000;
-  request.input('endMonth', sql.NVarChar(7), input.endMonth);
-  request.input('months', sql.Int, input.months);
+  if (input.endMonth) request.input('endMonth', sql.NVarChar(7), input.endMonth).input('months', sql.Int, input.months);
   if (input.itemCode != null) request.input('itemCode', sql.NVarChar(100), input.itemCode);
   for (const p of params) request.input(p.name, p.type, p.value);
   return (await request.query(text)).recordset || [];
@@ -166,20 +165,32 @@ async function runLines(pool, body) {
   };
 }
 
-/** 加权价来源：流水只取一次，结论 / 构成 / 变动过程一起算；不是移动平均时没有构成，给出原因 */
-async function runCost(pool, body) {
-  const input = parseInput(body, { needItem: true });
-  const flow = await runQuery(pool, { text: flowSql('') }, input);
-  if (flow.length > MAX_FLOW) throw new BiParamError(`这个物料的库存流水超过 ${MAX_FLOW} 行，无法推算加权价来源`);
-  let sources = [];
-  let sourcesNote = '';
-  try {
-    sources = cost.composition(flow);
-  } catch (err) {
-    if (!(err instanceof BiParamError)) throw err;
-    sourcesNote = err.message;
-  }
-  return { summary: cost.summarize(flow)[0] || null, sources, sourcesNote, lines: cost.lines(flow, input) };
+const AUDIT_PARAMS = [
+  P_ITEM,
+  { name: 'from', type: 'date', label: '起始日期', required: true },
+  { name: 'to', type: 'date', label: '截止日期', required: true },
+  { name: 'whs', type: 'string', label: '仓库' },
+];
+
+/** 库存审计：按过账日期区间和仓库；warehouses = 这个物料有过库存流水的仓库（下拉用） */
+async function runAudit(pool, body) {
+  const p = resolveParams(AUDIT_PARAMS, body);
+  const [from, to] = [p.from.slice(0, 10), p.to.slice(0, 10)];
+  if (from > to) throw new BiParamError('「起始日期」不能晚于「截止日期」');
+  const params = [
+    { name: 'from', type: sql.NVarChar(10), value: from },
+    { name: 'to', type: sql.NVarChar(10), value: to },
+    { name: 'whs', type: sql.NVarChar(8), value: p.whs },
+  ];
+  const input = { itemCode: p.itemCode };
+  const text = auditSql('CONVERT(date, @from, 120)', 'DATEADD(DAY, 1, CONVERT(date, @to, 120))');
+  const [flow, whs] = await Promise.all([
+    runQuery(pool, { text: text.replace(/^SELECT /, `SELECT TOP (${MAX_FLOW + 2}) `), params }, input),
+    runQuery(pool, { text: `SELECT W.WhsCode, W.WhsName FROM OWHS W WHERE EXISTS (SELECT 1 FROM OINM M WHERE M.ItemCode = @itemCode AND M.Warehouse = W.WhsCode) ORDER BY W.WhsCode` }, input),
+  ]);
+  // 多出的一行是期初合计
+  if (flow.length > MAX_FLOW + 1) throw new BiParamError(`这段时间的库存流水超过 ${MAX_FLOW} 行，请缩短日期范围或选一个仓库`);
+  return { ...audit(flow), warehouses: whs.map((w) => ({ value: w.WhsCode, label: `${w.WhsCode} ${w.WhsName || ''}`.trim() })) };
 }
 
 async function loadOptions(pool) {
@@ -191,4 +202,4 @@ async function loadOptions(pool) {
   return { itemGroups, customerGroups };
 }
 
-module.exports = { parseTokens, parseInput, whereOf, cellsQuery, linesQuery, monthList, shapeItems, runTrend, runLines, runCost, loadOptions, MAX_LINES };
+module.exports = { parseTokens, parseInput, whereOf, cellsQuery, linesQuery, monthList, shapeItems, runTrend, runLines, runAudit, loadOptions, MAX_LINES };

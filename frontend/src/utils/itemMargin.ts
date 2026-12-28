@@ -123,6 +123,52 @@ export const barMax = (vals: (number | null | undefined)[]) => Math.max(0, ...va
 /** 背景条长度（占单元格宽度的 %），从 0 起算；没有数、0 和负数不画 */
 export const barWidth = (v: number | null | undefined, max: number) => (v != null && v > 0 && max > 0 ? Math.min(100, Number(((v / max) * 100).toFixed(1))) : 0)
 
+// ─── 库存审计 ─────────────────────────────────────────────────────────────────
+
+/** 与 server/src/stock-audit.js 的输出一致 */
+interface AuditBalance {
+  CumQty: number
+  CumAmount: number
+  /** 结存为 0 或负数时没有 */
+  CumPrice: number | null
+}
+export interface AuditRow extends AuditBalance {
+  DocDate: string
+  CreateDate: string
+  DocType: string
+  DocNum: string
+  Warehouse: string
+  Party: string
+  InQty: number | null
+  OutQty: number | null
+  UnitCost: number | null
+  Amount: number | null
+  /** 期初 / 期末结存行 */
+  edge?: boolean
+}
+export interface AuditResult {
+  open: AuditBalance
+  rows: AuditRow[]
+  inQty: number
+  outQty: number
+  amount: number
+  close: AuditBalance
+}
+
+/** 首尾加上期初、期末结存；没有流水也没有结存时为空 */
+export function auditTable(d: AuditResult): AuditRow[] {
+  if (!d.rows.length && !d.open.CumQty && !d.open.CumAmount) return []
+  const edge = (DocType: string, b: AuditBalance): AuditRow => ({ DocDate: '', CreateDate: '', DocType, DocNum: '', Warehouse: '', Party: '', InQty: null, OutQty: null, UnitCost: null, Amount: null, ...b, edge: true })
+  return [edge('期初结存', d.open), ...d.rows, edge('期末结存', d.close)]
+}
+
+/** 月份列表 → 首月 1 日到末月最后一天 */
+export function monthRange(months: string[]): { from: string; to: string } {
+  const last = months[months.length - 1]
+  const [y, m] = last.split('-').map(Number)
+  return { from: `${months[0]}-01`, to: `${last}-${String(new Date(y, m, 0).getDate()).padStart(2, '0')}` }
+}
+
 // ─── 对比图勾选 ───────────────────────────────────────────────────────────────
 
 /** 物料编码 → 颜色 / 形状序号；去掉别的物料时不换色 */

@@ -77,7 +77,7 @@ test('月份连续、跨年；长表按物料归并', () => {
 test('权限跟菜单走：角色不符、菜单停用或不存在都 403，且不取数', async () => {
   for (const p of [{ roles: ['operator'] }, { menu: { enabled: false, roles_json: '["leader"]' } }, { menu: null }]) {
     reset(p);
-    for (const url of ['run', 'lines', 'cost', 'export']) assert.equal((await post(`/item-margin/${url}`, {})).statusCode, 403);
+    for (const url of ['run', 'lines', 'audit', 'export']) assert.equal((await post(`/item-margin/${url}`, {})).statusCode, 403);
     assert.equal(state.calls.length, 0);
   }
   reset({});
@@ -100,20 +100,17 @@ test('参数不对 400；SQL 出错只给管理员看详情', async () => {
   assert.match(r.json().detail, /Invalid column/);
 });
 
-test('加权价来源：贡献相加 = 加权价；不是移动平均时给出原因', async () => {
-  const flow = (EvalSystem) => [
-    { TransType: 20, DocDate: '2026-10-01', DocNum: '1', Party: '甲', InQty: 100, OutQty: 0, TransValue: 1000, EvalSystem, SapAvg: 11 },
-    { TransType: 20, DocDate: '2026-11-01', DocNum: '2', Party: '乙', InQty: 100, OutQty: 0, TransValue: 1200, EvalSystem, SapAvg: 11 },
-  ];
-  reset({ rows: flow('A') });
-  let d = (await post('/item-margin/cost', { itemCode: 'A', endMonth: '2026-12', months: 6 })).json();
-  assert.equal(d.summary.AvgPrice, 11);
-  assert.equal(d.sources.reduce((a, s) => a + s.Contribution, 0), 11);
-  assert.equal(d.lines.length, 2);
-  reset({ rows: flow('F') });
-  d = (await post('/item-margin/cost', { itemCode: 'A', endMonth: '2026-12' })).json();
-  assert.deepEqual(d.sources, []);
-  assert.match(d.sourcesNote, /先进先出/);
+test('库存审计：日期和仓库参数绑定，返回期初、逐笔累计、期末', async () => {
+  reset({ rows: [{ IsOpen: 1, InQty: 100, OutQty: 40, TransValue: 600 }, { IsOpen: 0, TransType: 15, DocDate: '2026-12-03', CreateDate: '2026-12-04', DocNum: '9', Warehouse: '01', Party: '甲', InQty: 0, OutQty: 10, TransValue: -100 }] });
+  const d = (await post('/item-margin/audit', { itemCode: 'A', from: '2026-12-01', to: '2026-12-31', whs: "0'1" })).json();
+  assert.equal(d.open.CumQty, 60);
+  assert.equal(d.rows[0].CumQty, 50);
+  assert.deepEqual(d.close, { CumQty: 50, CumAmount: 500, CumPrice: 10 });
+  const call = state.calls.find((c) => /IsOpen/.test(c.text));
+  assert.deepEqual(call.inputs, { itemCode: 'A', from: '2026-12-01', to: '2026-12-31', whs: "0'1" });
+  assert.match(call.text, /^SELECT TOP \(20002\) X\.IsOpen/);
+  assert.equal((await post('/item-margin/audit', { itemCode: 'A', from: '2026-12-31', to: '2026-12-01' })).statusCode, 400);
+  assert.equal((await post('/item-margin/audit', { itemCode: 'A' })).statusCode, 400);
 });
 
 test('导出：另需导出权限，行数可超过看板的 2000 行', async () => {

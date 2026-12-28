@@ -5,16 +5,17 @@
  *   可选：--item=Y01-002                                  试运行用的物料（不写 = 毛利最高的那个）
  *   可选：--month=2026-11 --months=6                      试运行的截止月份、连续月数
  *   可选：--roles=management                              除管理员外还能看的角色标识，多个用逗号分隔（不写 = 自动找名称为「管理层」的角色）
- *   可选：--force                                         更新同名的查询 / 图表 / 看板（默认保留已有的）；角色、首页设置与启用状态沿用现有的
+ *   可选：--force                                         更新同名的查询 / 图表 / 看板（默认保留已有的）；角色、首页设置与启用状态沿用现有的；
+ *                                                         旧版的「加权价构成」「加权价变动过程」没有别处引用时一并删除
  */
 require('dotenv').config({ path: require('path').join(__dirname, '..', '..', '.env') });
 require('dotenv').config({ path: require('path').join(__dirname, '..', '.env'), override: true });
 
-const { getPool } = require('../src/db');
+const { getPool, sql } = require('../src/db');
 const { loadAppRoles } = require('../src/roles');
-const { validateQueryInput, listAllQueries, upsertQuery } = require('../src/bi-queries');
-const { validateChartInput, listAllCharts, upsertChart } = require('../src/bi-charts');
-const { validateDashboardInput, getDashboard, upsertDashboard } = require('../src/bi-dashboards');
+const { validateQueryInput, listAllQueries, upsertQuery, deleteQuery } = require('../src/bi-queries');
+const { validateChartInput, listAllCharts, upsertChart, deleteChart, chartUsesQuery } = require('../src/bi-charts');
+const { validateDashboardInput, getDashboard, listAllDashboards, upsertDashboard } = require('../src/bi-dashboards');
 const { executeQuery } = require('../src/bi-exec');
 const { resolveParams } = require('../src/bi-params');
 const tpl = require('../src/bi-templates/item-margin');
@@ -47,9 +48,23 @@ async function checkBasics(pool) {
     console.log(`\n${title}`);
     console.table((await pool.request().query(text)).recordset);
   };
-  await show('计价方法（A 移动平均 / S 标准成本 / F 先进先出 / B 批次）：只有 A 能看「加权价构成」', "SELECT EvalSystem, COUNT(*) AS Items, SUM(CASE WHEN OnHand <> 0 THEN 1 ELSE 0 END) AS InStock FROM OITM WHERE InvntItem = 'Y' GROUP BY EvalSystem");
+  await show('计价方法（A 移动平均 / S 标准成本 / F 先进先出 / B 批次）', "SELECT EvalSystem, COUNT(*) AS Items, SUM(CASE WHEN OnHand <> 0 THEN 1 ELSE 0 END) AS InStock FROM OITM WHERE InvntItem = 'Y' GROUP BY EvalSystem");
   await show('负库存（物料 × 仓库）、各仓库成本不同的物料数', `SELECT (SELECT COUNT(*) FROM OITW WHERE OnHand < 0) AS NegativeStock,
     (SELECT COUNT(*) FROM (SELECT ItemCode FROM OITW WHERE OnHand > 0 AND AvgPrice > 0 GROUP BY ItemCode HAVING MAX(AvgPrice) - MIN(AvgPrice) > 0.001) X) AS CostByWarehouse`);
+}
+
+/** 删掉旧版定义；还有别处引用（别的图表 / 看板 / 预警规则）就保留并说明 */
+async function removeRetired(pool) {
+  for (const key of tpl.retired) {
+    const users = (await listAllDashboards(pool)).filter((d) => d.cards.some((c) => c.chartKey === key)).map((d) => `看板「${d.label}」`);
+    if (users.length) console.log(`旧图表 ${key} 保留：${users.join('、')}还在用（取数已停用，请手工去掉）`);
+    else if (await deleteChart(pool, key)) console.log(`已删除旧图表 ${key}`);
+    const refs = (await listAllCharts(pool)).filter((c) => chartUsesQuery(c, key)).map((c) => `图表「${c.label}」`);
+    const alerts = await pool.request().input('k', sql.NVarChar(80), `%"${key}"%`).query("IF COL_LENGTH('dbo.alert_rules', 'bi_check_json') IS NOT NULL EXEC sp_executesql N'SELECT name FROM dbo.alert_rules WHERE bi_check_json LIKE @k', N'@k nvarchar(80)', @k = @k");
+    refs.push(...(alerts.recordset || []).map((r) => `预警「${r.name}」`));
+    if (refs.length) console.log(`旧查询 ${key} 保留：${refs.join('、')}还在用（取数已停用，请手工去掉）`);
+    else if (await deleteQuery(pool, key)) console.log(`已删除旧查询 ${key}`);
+  }
 }
 
 async function main() {
@@ -91,11 +106,7 @@ async function main() {
       if (r.rows.length) console.table(r.rows.slice(0, 20), cols);
     } catch (err) {
       failed += 1;
-      // 计价方法不是移动平均时构成查不了，属于正常提示
-      if (queryKey === 'item_cost_sources' && err.code === 'BI_BAD_PARAM' && sample.itemCode) {
-        failed -= 1;
-        console.log(`\n– ${q.label}：${err.message}`);
-      } else console.error(`\n✗ ${q.label}（${queryKey}）：${err.message}`);
+      console.error(`\n✗ ${q.label}（${queryKey}）：${err.message}`);
     }
   }
   if (failed) throw new Error(`${failed} 条查询试运行失败，未写入任何内容`);
@@ -104,11 +115,13 @@ async function main() {
   const sum = (rows, c) => (rows || []).reduce((s, r) => s + (Number(r[c]) || 0), 0);
   const total = results.margin_summary?.[0] || {};
   const now = results.item_cost_now?.[0] || {};
+  const close = results.item_stock_audit?.at(-1) || {};
   const checks = [
     ['收入：合计 = 逐月相加', Number(total.Rev) || 0, sum(results.margin_monthly, 'Rev')],
     ['成本：合计 = 逐月相加', Number(total.Cost) || 0, sum(results.margin_monthly, 'Cost')],
     ['单品毛利：合计 = 单据相加', Number(results.item_margin_summary?.[0]?.Margin) || 0, sum(results.item_sale_lines, 'Margin')],
-    ...(results.item_cost_sources?.length ? [['加权价 = 各来源贡献相加', Number(now.AvgPrice) || 0, sum(results.item_cost_sources, 'Contribution')]] : []),
+    ['库存审计：期末数量 = 结存数量', Number(close.CumQty) || 0, Number(now.Qty) || 0],
+    ['库存审计：期末金额 = 结存金额（调拨改过价时会不同）', Number(close.CumAmount) || 0, Number(now.Amount) || 0],
     ...(sample.endMonth === '$thisMonth' ? [['加权价 = SAP 物料成本（按仓库核算时会不同）', Number(now.AvgPrice) || 0, Number(now.SapAvg) || 0]] : []),
   ];
   console.log('\n对账');
@@ -121,6 +134,7 @@ async function main() {
   for (const q of newQueries) await upsertQuery(pool, q, by);
   for (const c of newCharts) await upsertChart(pool, c, by);
   if (!keepDashboard) await upsertDashboard(pool, dashboard, by);
+  if (force) await removeRetired(pool);
   console.log(`\n已写入：查询 ${newQueries.length}、图表 ${newCharts.length}、看板 ${keepDashboard ? 0 : 1}（已有的同名项${force ? '已更新，角色与首页设置沿用' : '保留不动'}）。`);
 }
 

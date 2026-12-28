@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { barMax, barWidth, buildMargin, changeOf, defaultPicks, formatMetric, lineOption, metricValue, niceTicks, sparkOf, sumAggs, togglePick, warnText, type Picks } from './itemMargin'
+import { auditTable, barMax, barWidth, buildMargin, changeOf, defaultPicks, formatMetric, lineOption, metricValue, monthRange, niceTicks, sparkOf, sumAggs, togglePick, warnText, type Picks } from './itemMargin'
 
 const res = {
   months: ['2026-10', '2026-11', '2026-12'],
@@ -9,6 +9,18 @@ const res = {
     { code: '(无物料编码)', name: '服务 / 费用类', group: '', uom: '', cells: [[0, 0, 9999, 0, 0, 0, 0]] },
   ],
 }
+
+describe('库存审计', () => {
+  const zero = { CumQty: 0, CumAmount: 0, CumPrice: null }
+  it('首尾加期初、期末；没有流水也没有结存时为空', () => {
+    const open = { CumQty: 5, CumAmount: 50, CumPrice: 10 }
+    expect(auditTable({ open, rows: [], inQty: 0, outQty: 0, amount: 0, close: open }).map((r) => [r.DocType, r.CumQty])).toEqual([['期初结存', 5], ['期末结存', 5]])
+    expect(auditTable({ open: zero, rows: [], inQty: 0, outQty: 0, amount: 0, close: zero })).toEqual([])
+  })
+  it('日期区间 = 首月 1 日到末月最后一天', () => {
+    expect(monthRange(['2025-12', '2026-01', '2026-02'])).toEqual({ from: '2025-12-01', to: '2026-02-28' })
+  })
+})
 
 describe('汇总', () => {
   const d = buildMargin(res)
