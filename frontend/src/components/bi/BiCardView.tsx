@@ -10,6 +10,8 @@ import { useEffect, useMemo, useState } from 'react'
 import { ChevronLeft, ChevronRight, Info, Maximize2, Minimize2, RotateCw, Search } from 'lucide-react'
 import { usePageFullscreen } from '../../hooks/usePageFullscreen'
 import { BI_CARD_HEIGHT, cellFormat, changeRatio, columnHeader, dataBarScale, fillPlaceholders, formatValue, isChartType, toNumber, withColumnSemantics, type BiCard, type BiColumnDef, type BiColumnSemantic, type BiFilterValues, type BiQueryMeta, type BiTrend, hhmm, resolveColumnLabels } from '../../utils/bi'
+import { cellBarStyle } from '../../utils/cellBar'
+import { barWidth, SLOT_TOKENS } from '../../utils/itemMargin'
 import { filterRows, summableColumns, sumColumns } from '../../utils/biTable'
 import { buildChartModel, columnLabel, highlightPoint, sameRow, type BiRow } from '../../utils/biOption'
 import { canDrillFrom, levelView, nextDrillLabel, nextOpensInPanel, popDrillTo, pushDrill, rootStack, type DrillFrame } from '../../utils/biDrill'
@@ -448,7 +450,9 @@ function TableBody({
   const totals = sumCols.length ? sumColumns(rows, sumCols) : null
   const delta = new Set(encoding.deltaColumns || [])
   const barCols = (encoding.barColumns || []).filter((c) => cols.some((x) => x.column === c))
-  const barMax = dataBarScale(rows, barCols, encoding.barShared)
+  const cellBar = encoding.barStyle === 'cell'
+  const scale = dataBarScale(rows, barCols, encoding.barShared)
+  const barMax = cellBar ? {} : scale
   // 迷你走势各点的名称：与表头取自数据的列（月份）一一对应
   const sparkNames = cols.filter((c) => c.labelColumn).map((c) => c.label || c.column)
   const isNum = (v: unknown) => typeof v === 'number' || (typeof v === 'string' && v.trim() !== '' && Number.isFinite(Number(v)))
@@ -523,7 +527,12 @@ function TableBody({
                 }
                 return (
                   // 文字列限宽，个别超长名称不撑开整列；鼠标停留看全文
-                  <td key={c.column} title={!num && v != null ? String(v) : undefined} className={`px-2.5 py-1.5 whitespace-nowrap text-fg-2 ${num ? 'text-right tabular-nums' : 'max-w-[16rem] truncate'}`}>
+                  <td
+                    key={c.column}
+                    title={!num && v != null ? String(v) : undefined}
+                    style={cellBar && c.column in scale ? cellBarStyle({ pct: barWidth(toNumber(v), scale[c.column]), token: SLOT_TOKENS[barCols.indexOf(c.column) % SLOT_TOKENS.length] }) : undefined}
+                    className={`px-2.5 py-1.5 whitespace-nowrap ${encoding.negativeRed && num && (toNumber(v) ?? 0) < 0 ? 'text-danger' : 'text-fg-2'} ${num ? 'text-right tabular-nums' : 'max-w-[16rem] truncate'}`}
+                  >
                     {c.format || c.scale ? formatValue(v, cellFormat(c)) : v == null ? '' : String(v)}
                   </td>
                 )

@@ -6,7 +6,7 @@
  */
 const { sql } = require('./db');
 const { BiParamError, resolveParams } = require('./bi-params');
-const { eventsCte, FIRST, NO_ITEM, P_END, P_ITEM } = require('./bi-templates/item-margin');
+const { eventsCte, sold, FIRST, NO_ITEM, P_END, P_ITEM } = require('./bi-templates/item-margin');
 const { auditSql, audit } = require('./stock-audit');
 
 const MAX_MONTHS = 36;
@@ -92,11 +92,12 @@ function cellsQuery(input) {
     text: `${eventsCte(false)}, A AS (
   SELECT E.ItemCode, DATEDIFF(MONTH, ${FIRST}, E.DocDate) AS Idx, SUM(E.Qty) AS Qty, SUM(E.Rev) AS Rev, SUM(E.Cost) AS Cost,
     SUM(CASE WHEN E.Invoiced = 0 THEN E.Rev ELSE 0 END) AS AccRev, SUM(E.NoCost) AS NoCost,
-    SUM(CASE WHEN E.Qty <> 0 AND E.Rev = 0 THEN 1 ELSE 0 END) AS NoPrice
+    SUM(CASE WHEN E.Qty <> 0 AND E.Rev = 0 THEN 1 ELSE 0 END) AS NoPrice,
+    ${sold('Qty')} AS SoldQty, ${sold('Rev')} AS SoldRev, ${sold('Cost')} AS SoldCost
   FROM Ev E ${JOINS} ${where}
   GROUP BY E.ItemCode, DATEDIFF(MONTH, ${FIRST}, E.DocDate)
 )
-SELECT TOP (${MAX_CELLS + 1}) A.ItemCode, A.Idx, A.Qty, A.Rev, A.Cost, A.AccRev, A.NoCost, A.NoPrice,
+SELECT TOP (${MAX_CELLS + 1}) A.ItemCode, A.Idx, A.Qty, A.Rev, A.Cost, A.AccRev, A.NoCost, A.NoPrice, A.SoldQty, A.SoldRev, A.SoldCost,
   ISNULL(N.ItemName, N'服务 / 费用类') AS ItemName, G.ItmsGrpNam AS GroupName, N.InvntryUom AS Uom
 FROM A LEFT JOIN OITM N ON N.ItemCode = A.ItemCode LEFT JOIN OITB G ON G.ItmsGrpCod = N.ItmsGrpCod
 ORDER BY A.ItemCode, A.Idx`,
@@ -137,13 +138,13 @@ function monthList(endMonth, n) {
 
 const n6 = (v) => Number(Number(v || 0).toFixed(6));
 
-/** 长表 → 物料列表；cells 每项 = [月份序号, 数量, 收入, 成本, 未开票收入, 无成本行数, 零价行数] */
+/** 长表 → 物料列表；cells 每项 = [月份序号, 数量, 收入, 成本, 未开票收入, 无成本行数, 零价行数, 卖出数量, 卖出收入, 卖出成本]（卖出 = 不含退货，单价按它算） */
 function shapeItems(rows) {
   const map = new Map();
   for (const r of rows) {
     // SQL Server 比较不分大小写，GROUP BY 出来同一编码只有一种写法
     if (!map.has(r.ItemCode)) map.set(r.ItemCode, { code: r.ItemCode, name: r.ItemName || '', group: r.GroupName || '', uom: r.Uom || '', cells: [] });
-    map.get(r.ItemCode).cells.push([Number(r.Idx), n6(r.Qty), n6(r.Rev), n6(r.Cost), n6(r.AccRev), Number(r.NoCost) || 0, Number(r.NoPrice) || 0]);
+    map.get(r.ItemCode).cells.push([Number(r.Idx), n6(r.Qty), n6(r.Rev), n6(r.Cost), n6(r.AccRev), Number(r.NoCost) || 0, Number(r.NoPrice) || 0, n6(r.SoldQty), n6(r.SoldRev), n6(r.SoldCost)]);
   }
   return [...map.values()];
 }

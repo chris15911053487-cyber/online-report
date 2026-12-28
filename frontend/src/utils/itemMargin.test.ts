@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { auditTable, barMax, barWidth, buildMargin, changeOf, defaultPicks, formatMetric, lineOption, metricValue, monthRange, niceTicks, sparkOf, sumAggs, togglePick, warnText, type Picks } from './itemMargin'
+import { auditBarMax, auditTable, barMax, barWidth, buildMargin, changeOf, defaultPicks, docMetric, docSplit, formatMetric, lineOption, metricValue, monthRange, niceTicks, sparkOf, sumAggs, togglePick, warnText, zeroAgg, type AuditRow, type Picks } from './itemMargin'
 
 const res = {
   months: ['2026-10', '2026-11', '2026-12'],
   items: [
-    { code: 'A', name: '甲', group: '成品', uom: '个', cells: [[0, 10, 100, 60, 0, 0, 0], [2, 10, 120, 90, 20, 1, 0]] },
-    { code: 'B', name: '乙', group: '成品', uom: '个', cells: [[0, 5, 50, 250, 0, 0, 1]] },
-    { code: '(无物料编码)', name: '服务 / 费用类', group: '', uom: '', cells: [[0, 0, 9999, 0, 0, 0, 0]] },
+    { code: 'A', name: '甲', group: '成品', uom: '个', cells: [[0, 10, 100, 60, 0, 0, 0, 10, 100, 60], [2, 10, 120, 90, 20, 1, 0, 10, 120, 90]] },
+    { code: 'B', name: '乙', group: '成品', uom: '个', cells: [[0, 5, 50, 250, 0, 0, 1, 5, 50, 250]] },
+    { code: '(无物料编码)', name: '服务 / 费用类', group: '', uom: '', cells: [[0, 0, 9999, 0, 0, 0, 0, 0, 0, 0]] },
   ],
 }
 
@@ -16,6 +16,12 @@ describe('库存审计', () => {
     const open = { CumQty: 5, CumAmount: 50, CumPrice: 10 }
     expect(auditTable({ open, rows: [], inQty: 0, outQty: 0, amount: 0, close: open }).map((r) => [r.DocType, r.CumQty])).toEqual([['期初结存', 5], ['期末结存', 5]])
     expect(auditTable({ open: zero, rows: [], inQty: 0, outQty: 0, amount: 0, close: zero })).toEqual([])
+  })
+  it('背景条刻度：两列共用，离谱的结存单价不把其他条压没', () => {
+    const rows = (list: [number | null, number][]) => list.map(([UnitCost, CumPrice]) => ({ UnitCost, CumPrice }) as AuditRow)
+    expect(auditBarMax(rows([[10, 12], [null, 11]]))).toBe(12)
+    expect(auditBarMax(rows([[10, 66266]]))).toBe(20)
+    expect(auditBarMax(rows([[null, 9]]))).toBe(9)
   })
   it('日期区间 = 首月 1 日到末月最后一天', () => {
     expect(monthRange(['2025-12', '2026-01', '2026-02'])).toEqual({ from: '2025-12-01', to: '2026-02-28' })
@@ -27,7 +33,7 @@ describe('汇总', () => {
   it('按毛利从高到低，合计 = 各月相加，没销售的月份为空', () => {
     expect(d.items.map((x) => x.code)).toEqual(['(无物料编码)', 'A', 'B'])
     const a = d.items[1]
-    expect(a.tot).toEqual({ qty: 20, rev: 220, cost: 150, accRev: 20, noCost: 1, noPrice: 0 })
+    expect(a.tot).toEqual({ qty: 20, rev: 220, cost: 150, accRev: 20, noCost: 1, noPrice: 0, soldQty: 20, soldRev: 220, soldCost: 150 })
     expect(a.m[1]).toBeNull()
     expect(d.empty).toEqual(['2026-11'])
     expect(d.all.tot.rev).toBe(10269)
@@ -49,6 +55,24 @@ describe('汇总', () => {
     expect(formatMetric(27.26214, '单位成本')).toBe('27.2621')
     expect(formatMetric(40.1, '毛利率 %')).toBe('40.10%')
     expect(formatMetric(null, '收入')).toBe('—')
+  })
+})
+
+describe('退货（真实单据 Y01-011，2026-07）', () => {
+  const docs = [[100, 1327.43, 856.59], [20, 265.49, 171.32], [300, 3982.3, 3268.06], [-200, -2654.87, -3047.55], [20, 265.49, 304.75]].map(([Qty, Rev, Cost]) => ({ Qty, Rev, Cost }))
+  it('单位成本只算卖出的；净收入为负时没有毛利率', () => {
+    const m = { ...zeroAgg(), qty: 240, rev: 3185.84, cost: 1553.17, soldQty: 440, soldRev: 5840.71, soldCost: 4600.72 }
+    expect(metricValue(m, '单位成本')).toBe(10.4562)
+    expect(metricValue(m, '成本')).toBe(1553.17)
+    const neg = { ...zeroAgg(), qty: -240, rev: -2477.87, cost: -2754.11 }
+    expect([metricValue(neg, '毛利率 %'), metricValue(neg, '单位成本'), metricValue(neg, '毛利')]).toEqual([null, null, 276.24])
+  })
+  it('卖出、退货分开小计；退货行的单价照常显示，只退钱的没有', () => {
+    const s = docSplit(docs)
+    expect(s.map((x) => [x.label, x.Qty, docMetric(x, '单位成本')])).toEqual([['卖出', 440, 10.4562], ['退货', -200, 15.2378]])
+    expect(docMetric(s[1], '毛利率 %')).toBe(-14.79)
+    expect(docSplit(docs.slice(0, 3))).toEqual([])
+    expect(docMetric({ Qty: 0, Rev: -50, Cost: 0 }, '毛利率 %')).toBeNull()
   })
 })
 

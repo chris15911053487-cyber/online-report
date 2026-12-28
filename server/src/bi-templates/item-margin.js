@@ -77,7 +77,7 @@ function eventsCte(byItem) {
   LEFT JOIN RsvCst R ON R.BaseEntry = L.DocEntry AND R.BaseLine = L.LineNum
   WHERE H.CANCELED = 'N' AND ${inWindow('H.DocDate')}${item('L')}
   UNION ALL
-  SELECT N'应收贷项', 1, H.DocNum, H.DocDate, L.ItemCode, H.CardCode, H.CardName, CASE WHEN L.BaseType = 16 OR S.Val IS NOT NULL THEN I.InvntItem END,
+  SELECT CASE WHEN L.BaseType = 16 OR S.Val IS NOT NULL THEN N'退货（应收贷项）' ELSE N'仅退款（应收贷项）' END, 1, H.DocNum, H.DocDate, L.ItemCode, H.CardCode, H.CardName, CASE WHEN L.BaseType = 16 OR S.Val IS NOT NULL THEN I.InvntItem END,
     CASE WHEN L.BaseType = 16 OR S.Val IS NOT NULL THEN -${stockQty('L')} ELSE 0 END, -${netAmt('H', 'L')},
     CASE WHEN L.BaseType = 16 THEN -${stockQty('L')} * D.UnitCost ELSE -S.Val END
   FROM ORIN H INNER JOIN RIN1 L ON L.DocEntry = H.DocEntry
@@ -112,9 +112,12 @@ function eventsCte(byItem) {
 }
 
 const TOTALS = `SUM(E.Qty) AS Qty, SUM(E.Rev) AS Rev, SUM(E.Cost) AS Cost, SUM(E.Rev - E.Cost) AS Margin,
-  SUM(E.Rev - E.Cost) / NULLIF(SUM(E.Rev), 0) AS MarginPct, SUM(CASE WHEN E.Invoiced = 0 THEN E.Rev ELSE 0 END) AS AccRev, SUM(E.NoCost) AS NoCost`;
-const UNITS = 'SUM(E.Rev) / NULLIF(SUM(E.Qty), 0) AS UnitPrice, SUM(E.Cost) / NULLIF(SUM(E.Qty), 0) AS UnitCost';
-const MARGIN_NOTE = '收入 = 本币未税、扣整单折扣，含当月交货至今未开票的部分（开票后移到开票月，往月数字会变）；成本 = SAP 过账的库存成本；毛利率 = 毛利 ÷ 收入。不含已取消的单据；手工关闭的未开票交货不计收入、成本照算。';
+  SUM(E.Rev - E.Cost) / CASE WHEN SUM(E.Rev) > 0 THEN SUM(E.Rev) END AS MarginPct, SUM(CASE WHEN E.Invoiced = 0 THEN E.Rev ELSE 0 END) AS AccRev, SUM(E.NoCost) AS NoCost`;
+/** 单位售价、单位成本只算卖出的行：混进退货时，退的那批成本不同会把平均值拉歪（净数量很小时尤其离谱） */
+const sold = (c) => `SUM(CASE WHEN E.Qty > 0 THEN E.${c} ELSE 0 END)`;
+const UNITS = `${sold('Rev')} / NULLIF(${sold('Qty')}, 0) AS UnitPrice, ${sold('Cost')} / NULLIF(${sold('Qty')}, 0) AS UnitCost`;
+const MARGIN_NOTE = '收入 = 本币未税、扣整单折扣，含当月交货至今未开票的部分（开票后移到开票月，往月数字会变）；成本 = SAP 过账的库存成本；毛利率 = 毛利 ÷ 收入。不含已取消的单据；手工关闭的未开票交货不计收入、成本照算。净收入不大于 0 时没有毛利率。';
+const UNIT_NOTE = `${MARGIN_NOTE} 单位售价、单位成本只算卖出的行，不含退货，所以有退货时「数量 × 单位成本」不等于成本。`;
 const MEASURES = [num('Qty', '数量'), num('Rev', '收入', 'money'), num('Cost', '成本', 'money'), num('Margin', '毛利', 'money'), num('MarginPct', '毛利率', 'percent')];
 const EXTRA = [num('AccRev', '其中未开票收入', 'money'), num('NoCost', '没有成本的行数', 'integer')];
 const UNIT_COLS = [num('UnitPrice', '单位售价', 'price'), num('UnitCost', '单位成本', 'price')];
@@ -179,12 +182,13 @@ const queries = [
   {
     queryKey: 'margin_items', label: '单品毛利', description: '每个物料近几个月的收入、成本、毛利、毛利率、单位售价、单位成本，以及选定指标的逐月数值',
     sqlText: `${eventsCte(false)}, A AS (
-  SELECT E.ItemCode, DATEDIFF(MONTH, ${FIRST}, E.DocDate) + 1 AS Idx, SUM(E.Qty) AS Qty, SUM(E.Rev) AS Rev, SUM(E.Cost) AS Cost
+  SELECT E.ItemCode, DATEDIFF(MONTH, ${FIRST}, E.DocDate) + 1 AS Idx, SUM(E.Qty) AS Qty, SUM(E.Rev) AS Rev, SUM(E.Cost) AS Cost,
+    ${sold('Qty')} AS SoldQty, ${sold('Rev')} AS SoldRev, ${sold('Cost')} AS SoldCost
   FROM Ev E GROUP BY E.ItemCode, DATEDIFF(MONTH, ${FIRST}, E.DocDate) + 1
 ), V AS (
   SELECT A.ItemCode, A.Idx, CASE @metric WHEN 'rev' THEN A.Rev WHEN 'cost' THEN A.Cost WHEN 'qty' THEN A.Qty
-    WHEN 'margin_pct' THEN (A.Rev - A.Cost) * 100.0 / NULLIF(A.Rev, 0) WHEN 'unit_price' THEN A.Rev / NULLIF(A.Qty, 0)
-    WHEN 'unit_cost' THEN A.Cost / NULLIF(A.Qty, 0) ELSE A.Rev - A.Cost END AS Val
+    WHEN 'margin_pct' THEN (A.Rev - A.Cost) * 100.0 / CASE WHEN A.Rev > 0 THEN A.Rev END WHEN 'unit_price' THEN A.SoldRev / NULLIF(A.SoldQty, 0)
+    WHEN 'unit_cost' THEN A.SoldCost / NULLIF(A.SoldQty, 0) ELSE A.Rev - A.Cost END AS Val
   FROM A
 ), P AS (
   SELECT V.ItemCode, ${MONTHS.map((k) => `MAX(CASE WHEN V.Idx = ${k} THEN V.Val END) AS M${k}`).join(', ')}
@@ -207,30 +211,30 @@ ORDER BY T.Margin DESC, T.ItemCode`,
       ...MEASURES, ...UNIT_COLS, ...EXTRA,
       ...MONTHS.map((k) => num(`M${k}`, `第 ${k} 个月`)), ...MONTHS.map((k) => attr(`L${k}`, `第 ${k} 个月是哪月`)),
     ],
-    caliberNote: `${MARGIN_NOTE} M1～M12 是选定指标从最早到最晚的逐月数值，对应月份在 L1～L12。`,
+    caliberNote: `${UNIT_NOTE} M1～M12 是选定指标从最早到最晚的逐月数值，对应月份在 L1～L12。`,
     sampleQuestions: ['近 6 个月哪些物料毛利最高？', '哪些物料在亏本卖？'],
   },
   {
     queryKey: 'item_margin_summary', label: '单个物料毛利合计', description: '某个物料近几个月的收入、成本、毛利、单位售价和单位成本',
     sqlText: summarySql(true), params: [P_ITEM, P_END, P_MONTHS],
     columns: [...MEASURES, ...UNIT_COLS, ...EXTRA, attr('CostText', '成本提示'), attr('RevText', '未开票说明')],
-    caliberNote: MARGIN_NOTE, sampleQuestions: ['Y01-002 近半年毛利多少？'],
+    caliberNote: UNIT_NOTE, sampleQuestions: ['Y01-002 近半年毛利多少？'],
   },
   {
     queryKey: 'item_margin_monthly', label: '单个物料毛利逐月', description: '某个物料每个月的数量、收入、成本、毛利、毛利率、单位售价和单位成本',
     sqlText: monthlySql(true), params: [P_ITEM, P_END, P_MONTHS],
     columns: [time('SaleMonth', '月份'), ...MEASURES, ...UNIT_COLS, ...EXTRA],
-    caliberNote: MARGIN_NOTE, sampleQuestions: ['Y01-002 的单位成本是哪个月涨上去的？'],
+    caliberNote: UNIT_NOTE, sampleQuestions: ['Y01-002 的单位成本是哪个月涨上去的？'],
   },
   {
     queryKey: 'item_sale_lines', label: '单个物料销售单据', description: '某个物料的发票、贷项、未开票交货和退货逐行，含单价、成本和毛利',
     sqlText: `${eventsCte(true)}
 SELECT CONVERT(char(10), E.DocDate, 120) AS DocDate, E.DocType, E.DocNum, E.CardName, E.Qty, E.Rev, E.Cost, E.Rev - E.Cost AS Margin,
-  (E.Rev - E.Cost) / NULLIF(E.Rev, 0) AS MarginPct, E.Rev / NULLIF(E.Qty, 0) AS UnitPrice, E.Cost / NULLIF(E.Qty, 0) AS UnitCost
+  CASE WHEN E.Qty <> 0 THEN (E.Rev - E.Cost) / NULLIF(E.Rev, 0) END AS MarginPct, E.Rev / NULLIF(E.Qty, 0) AS UnitPrice, E.Cost / NULLIF(E.Qty, 0) AS UnitCost
 FROM Ev E ORDER BY E.DocDate DESC, E.DocNum DESC`,
     params: [P_ITEM, P_END, P_SPAN],
     columns: [time('DocDate', '日期'), dim('DocType', '单据'), attr('DocNum', '单号'), dim('CardName', '客户'), ...MEASURES, ...UNIT_COLS],
-    caliberNote: MARGIN_NOTE, sampleQuestions: ['Y01-002 卖给哪些客户，单价各是多少？'],
+    caliberNote: `${MARGIN_NOTE} 退货的数量为负；只退钱不退货的贷项数量为 0。`, sampleQuestions: ['Y01-002 卖给哪些客户，单价各是多少？'],
   },
   {
     queryKey: 'item_cost_now', label: '物料加权价', description: '某个物料截止月底的加权价、结存数量和金额、最近入库价',
@@ -287,6 +291,8 @@ const allCharts = [
     size: { w: 12, h: 4 },
   },
 ];
+/** 两列单价画背景条，同一把尺子 */
+const UNIT_BARS = { barColumns: ['UnitPrice', 'UnitCost'], barShared: true, barStyle: 'cell' };
 const oneCharts = [
   kpi('item_kpi_margin', '毛利', 'item_margin_summary', 'Margin', 'RevText'),
   kpi('item_kpi_price', '单位售价', 'item_margin_summary', 'UnitPrice'),
@@ -295,11 +301,18 @@ const oneCharts = [
   moneyChart('item_month_amount', '收入 / 成本 / 毛利', 'item_margin_monthly'),
   { chartKey: 'item_month_unit', label: '单位售价与单位成本', type: 'line', queryKey: 'item_margin_monthly', encoding: { dimension: 'SaleMonth', values: ['UnitPrice', 'UnitCost'] }, size: { w: 6, h: 2 } },
   {
-    chartKey: 'item_month_table', label: '逐月明细', subtitle: '点一行看当月的单据', type: 'table', queryKey: 'item_margin_monthly',
-    encoding: { columns: ['SaleMonth', 'Qty', 'Rev', 'AccRev', 'Cost', 'Margin', 'MarginPct', 'UnitPrice', 'UnitCost'] },
+    chartKey: 'item_month_table', label: '逐月明细', subtitle: '点一行看当月的单据；单位售价、单位成本只算卖出的，不含退货', type: 'table', queryKey: 'item_margin_monthly',
+    encoding: { columns: ['SaleMonth', 'Qty', 'Rev', 'AccRev', 'Cost', 'Margin', 'MarginPct', 'UnitPrice', 'UnitCost'], ...UNIT_BARS },
     drill: [{
       queryKey: 'item_sale_lines', label: '销售单据', type: 'table', bind: { endMonth: 'SaleMonth' }, params: { months: 1 },
-      encoding: { columns: ['DocDate', 'DocType', 'DocNum', 'CardName', 'Qty', 'UnitPrice', 'UnitCost', 'Rev', 'Cost', 'Margin', 'MarginPct'] },
+      encoding: {
+        columns: ['DocDate', 'DocType', 'DocNum', 'CardName', 'Qty', 'UnitPrice', 'UnitCost', 'Rev', 'Cost', 'Margin', 'MarginPct'], ...UNIT_BARS, negativeRed: true,
+        // 合计上方分开列出卖出和退货，看得出当月的净额是怎么来的
+        splitTotals: {
+          column: 'Qty', positive: '卖出', negative: '退货', zero: '仅退款',
+          ratios: [{ column: 'UnitPrice', top: 'Rev', bottom: 'Qty' }, { column: 'UnitCost', top: 'Cost', bottom: 'Qty' }, { column: 'MarginPct', top: 'Margin', bottom: 'Rev' }],
+        },
+      },
     }],
     size: { w: 12, h: 2 },
   },
@@ -308,6 +321,7 @@ const oneCharts = [
     encoding: {
       columns: ['DocDate', 'CreateDate', 'DocType', 'DocNum', 'Warehouse', 'Party', 'InQty', 'OutQty', 'UnitCost', 'Amount', 'CumQty', 'CumAmount', 'CumPrice'],
       sumMode: 'row', sumColumns: ['InQty', 'OutQty', 'Amount'], searchable: true,
+      barColumns: ['UnitCost', 'CumPrice'], barShared: true, barStyle: 'cell',
     },
     size: { w: 12, h: 4 },
   },
@@ -337,4 +351,4 @@ function buildDashboard() {
 const retired = ['item_cost_sources', 'item_cost_lines'];
 
 // 独立页面「单品毛利分析」（src/item-margin.js）共用同一套取数，保证两边口径一致
-module.exports = { queries, charts, retired, buildDashboard, eventsCte, FIRST, NO_ITEM, P_END, P_ITEM };
+module.exports = { queries, charts, retired, buildDashboard, eventsCte, sold, FIRST, NO_ITEM, P_END, P_ITEM };

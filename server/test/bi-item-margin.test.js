@@ -27,6 +27,12 @@ test('单品毛利模板：查询、图表、看板都通过保存时的校验',
   assert.deepEqual(enc.selectFilter, { filter: 'itemCode', column: 'ItemCode', tab: '单品明细' });
   assert.equal(enc.columns.find((c) => c.column === 'Trend').format, 'spark');
   assert.equal(enc.columns.find((c) => c.column === 'M12').labelColumn, 'L12');
+  const drill = charts.get('item_month_table').drill[0].encoding;
+  assert.equal(drill.barStyle, 'cell');
+  assert.equal(drill.splitTotals.ratios.length, 3);
+  const bad = { ...tpl.charts.find((c) => c.chartKey === 'item_month_table'), drill: undefined };
+  assert.match(validateChartInput({ ...bad, encoding: { ...bad.encoding, barStyle: 'x' } }, queries).error, /barStyle/);
+  assert.match(validateChartInput({ ...bad, encoding: { ...bad.encoding, splitTotals: { column: 'Qty' } } }, queries).error, /splitTotals/);
   // 价格敏感：模板自身不放开任何角色，由安装脚本按现有角色设置
   for (const q of queries.values()) assert.deepEqual(q.roles, []);
 });

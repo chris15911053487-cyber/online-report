@@ -69,6 +69,12 @@ export interface BiEncoding {
   barColumns?: string[]
   /** 表格数据条：true = 各列同一比例（同单位的金额列互相比较），不写 = 每列按本列最大值 */
   barShared?: boolean
+  /** 数据条画法：cell = 画成单元格背景（各列不同色，数字靠右，不占额外宽度）；不写 = 条在左、数字在条末端 */
+  barStyle?: 'cell'
+  /** 表格：负数标红 */
+  negativeRed?: boolean
+  /** 明细面板：合计上方按 column 的正负分开小计；全是正数时不显示。ratios = 按分子合计 ÷ 分母合计算的列 */
+  splitTotals?: BiSplitTotals
   /** 表格：标题下方显示搜索框（只在已取回的行里找） */
   searchable?: boolean
   /** 表格：点一行 = 把该行 column 的值写进看板筛选 filter（选中联动其它卡片），代替点击浮层 / 下钻；看板没有这个筛选时不生效 */
@@ -79,6 +85,15 @@ export interface BiEncoding {
   sumMode?: BiSumMode
   /** 参与合计的数值列；不写 = 默认（图表：左轴非百分比的数值列；表格：可合计的度量列） */
   sumColumns?: string[]
+}
+
+export interface BiSplitTotals {
+  column: string
+  positive: string
+  negative: string
+  /** column 为 0 的行；不写 = 不单列 */
+  zero?: string
+  ratios?: { column: string; top: string; bottom: string }[]
 }
 
 export type BiListTone = 'danger' | 'warning' | 'success' | 'muted'

@@ -7,7 +7,7 @@ import { DatePicker, SelectPicker, type PickerOption } from '../../ui/pickers'
 import { cn, inputClass } from '../../ui/classes'
 import { apiFetch } from '../../utils/api'
 import { postDownload } from '../../utils/download'
-import { auditTable, formatMetric, monthRange, type AuditResult, type AuditRow, type MarginItem } from '../../utils/itemMargin'
+import { auditBarMax, auditTable, barWidth, formatMetric, monthRange, SLOT_TOKENS, type AuditResult, type AuditRow, type MarginItem } from '../../utils/itemMargin'
 import SimpleTable, { type SimpleCol } from './SimpleTable'
 
 /** 一次最多画这么多行，其余点「显示更多」 */
@@ -42,6 +42,9 @@ const COLS: AuditCol[] = [
   number('CumPrice', '结存单价', 'price'),
 ]
 
+/** 这两列画背景条，颜色与抽屉里其他页签的单价、成本一致 */
+const BAR_TOKEN: Partial<Record<keyof AuditRow, string>> = { UnitCost: SLOT_TOKENS[0], CumPrice: SLOT_TOKENS[1] }
+
 export default function StockAudit({ item, months }: { item: MarginItem; months: string[] }) {
   const showToast = useStore((s) => s.showToast)
   const roles = useStore((s) => s.user?.roles)
@@ -74,6 +77,13 @@ export default function StockAudit({ item, months }: { item: MarginItem; months:
   }, [cond, item.code])
 
   const rows = useMemo(() => (data ? auditTable(data) : []), [data])
+  const cols = useMemo(() => {
+    const max = auditBarMax(rows)
+    return COLS.map((c): AuditCol => {
+      const token = BAR_TOKEN[c.key]
+      return token ? { ...c, bar: (r) => ({ pct: barWidth(r[c.key] as number | null, max), token }) } : c
+    })
+  }, [rows])
   const doExport = async () => {
     setExporting(true)
     try {
@@ -117,7 +127,7 @@ export default function StockAudit({ item, months }: { item: MarginItem; months:
             共 {data.rows.length} 笔，直接取 SAP 库存流水，按过账日期排，不受客户、口径条件影响。含仓库间调拨：看全部仓库时一出一入抵消。结存单价 = 累计金额 ÷ 累计数量。
           </p>
           <SimpleTable
-            cols={COLS}
+            cols={cols}
             rows={rows.slice(0, limit)}
             empty="这个物料没有库存流水（服务或不管库存的物料），或所选仓库没有过账"
             maxHeight="max-h-[65vh]"

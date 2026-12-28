@@ -4,10 +4,12 @@
  */
 import { useMemo, useState } from 'react'
 import { ArrowDown, ArrowUp, Filter, Search, X } from 'lucide-react'
-import { cellFormat, columnHeader, formatValue, toNumber, type BiColumnDef, type BiColumnSemantic, type BiEncoding, type BiTrend } from '../../utils/bi'
+import { cellFormat, columnHeader, dataBarScale, formatValue, toNumber, type BiColumnDef, type BiColumnSemantic, type BiEncoding, type BiTrend } from '../../utils/bi'
 import SparkCell from './SparkCell'
 import { columnLabel, sameRow, type BiRow } from '../../utils/biOption'
-import { filterRows, sortRows, sumColumns, summableColumns, toggleSort, type SortKey } from '../../utils/biTable'
+import { cellBarStyle } from '../../utils/cellBar'
+import { barWidth, SLOT_TOKENS } from '../../utils/itemMargin'
+import { filterRows, sortRows, splitTotalRows, sumColumns, summableColumns, toggleSort, type SortKey } from '../../utils/biTable'
 
 interface Props {
   rows: BiRow[]
@@ -40,7 +42,10 @@ export default function DetailTable({ rows, columns, encoding, semantics, onRow,
   const visible = useMemo(() => sortRows(filterRows(rows, columns, search, colFilters), sorts), [rows, columns, search, colFilters, sorts])
   const sumCols = useMemo(() => summableColumns(columns, rows, semantics), [columns, rows, semantics])
   const totals = useMemo(() => sumColumns(visible, sumCols), [visible, sumCols])
+  const splits = useMemo(() => splitTotalRows(visible, sumCols, encoding.splitTotals), [visible, sumCols, encoding.splitTotals])
   const delta = new Set(encoding.deltaColumns || [])
+  const barCols = encoding.barStyle === 'cell' ? encoding.barColumns || [] : []
+  const barMax = dataBarScale(visible, barCols, encoding.barShared)
   // 数值列（有格式或可合计）表头右对齐，与数字对齐
   const numCols = new Set([...sumCols, ...columns.filter((c) => c.format && c.format !== 'spark').map((c) => c.column)])
   const label = (c: BiColumnDef) => c.label || columnLabel(encoding, c.column)
@@ -176,7 +181,11 @@ export default function DetailTable({ rows, columns, encoding, semantics, onRow,
                       )
                     }
                     return (
-                      <td key={c.column} className={`${base} text-fg-2 ${num ? 'text-right tabular-nums' : ''}`}>
+                      <td
+                        key={c.column}
+                        style={c.column in barMax ? cellBarStyle({ pct: barWidth(toNumber(v), barMax[c.column]), token: SLOT_TOKENS[barCols.indexOf(c.column) % SLOT_TOKENS.length] }) : undefined}
+                        className={`${base} ${encoding.negativeRed && num && (toNumber(v) ?? 0) < 0 ? 'text-danger' : 'text-fg-2'} ${num ? 'text-right tabular-nums' : ''}`}
+                      >
                         {c.format || c.scale ? formatValue(v, cellFormat(c)) : v == null ? '' : String(v)}
                       </td>
                     )
@@ -194,6 +203,15 @@ export default function DetailTable({ rows, columns, encoding, semantics, onRow,
           </tbody>
           {sumCols.length > 0 && visible.length > 0 && (
             <tfoot className="sticky bottom-0 z-[2]">
+              {splits.map((g) => (
+                <tr key={g.label}>
+                  {columns.map((c, i) => (
+                    <td key={c.column} className={`bg-surface-2 border-t border-line px-2.5 py-1.5 whitespace-nowrap ${i === 0 ? sticky0 : 'text-right tabular-nums'} ${encoding.negativeRed && (g.values[c.column] ?? 0) < 0 ? 'text-danger' : 'text-fg-2'}`}>
+                      {i === 0 ? g.label : c.column in g.values ? formatValue(g.values[c.column], cellFormat(c)) : ''}
+                    </td>
+                  ))}
+                </tr>
+              ))}
               <tr>
                 {columns.map((c, i) => (
                   <td

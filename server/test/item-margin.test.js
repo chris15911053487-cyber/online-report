@@ -69,9 +69,9 @@ test('条件校验：月数 2~36、口径、组代码', () => {
 test('月份连续、跨年；长表按物料归并', () => {
   assert.deepEqual(m.monthList('2026-02', 4), ['2025-11', '2025-12', '2026-01', '2026-02']);
   assert.equal(m.monthList('2026-12', 36)[0], '2024-01');
-  const base = { ItemName: '甲', GroupName: '成品', Uom: '个', AccRev: 0, NoCost: 0, NoPrice: 0 };
+  const base = { ItemName: '甲', GroupName: '成品', Uom: '个', AccRev: 0, NoCost: 0, NoPrice: 0, SoldQty: 3, SoldRev: 30, SoldCost: 18 };
   const items = m.shapeItems([{ ...base, ItemCode: 'A', Idx: 0, Qty: 1, Rev: 10, Cost: 6 }, { ...base, ItemCode: 'A', Idx: 2, Qty: 2, Rev: 20, Cost: 12, NoCost: 1 }]);
-  assert.deepEqual(items, [{ code: 'A', name: '甲', group: '成品', uom: '个', cells: [[0, 1, 10, 6, 0, 0, 0], [2, 2, 20, 12, 0, 1, 0]] }]);
+  assert.deepEqual(items, [{ code: 'A', name: '甲', group: '成品', uom: '个', cells: [[0, 1, 10, 6, 0, 0, 0, 3, 30, 18], [2, 2, 20, 12, 0, 1, 0, 3, 30, 18]] }]);
 });
 
 test('权限跟菜单走：角色不符、菜单停用或不存在都 403，且不取数', async () => {

@@ -9,7 +9,7 @@ import { useIsPc } from '../../hooks/useMediaQuery'
 import { Button, Checkbox } from '../../ui'
 import { cn } from '../../ui/classes'
 import { postDownload } from '../../utils/download'
-import { changeOf, FIXED_SPARKS, formatMetric, isPct, isUnit, metricValue, sumAggs, SUM_METRICS, warnText, type MarginData, type MarginItem, type Metric } from '../../utils/itemMargin'
+import { changeOf, FIXED_SPARKS, formatMetric, isPct, isUnit, metricValue, sumAggs, SUM_METRICS, warnText, zeroAgg, type MarginData, type MarginItem, type Metric } from '../../utils/itemMargin'
 import { MarginSpark, SparkTip } from './MarginSpark'
 
 interface Col {
@@ -170,7 +170,7 @@ export default function MarginTable({ data, metric, picked, onToggle, onOpen, fs
   }, [data, search, sort, allCols])
   /** 合计行：毛利率按合计重算；单价混在一起没有意义，不算 */
   const total = useMemo<MarginItem>(
-    () => ({ code: '合计', name: '', group: '', uom: '', tot: sumAggs(rows.map((r) => r.tot)) ?? { qty: 0, rev: 0, cost: 0, accRev: 0, noCost: 0, noPrice: 0 }, m: data.months.map((_, i) => sumAggs(rows.map((r) => r.m[i]))) }),
+    () => ({ code: '合计', name: '', group: '', uom: '', tot: sumAggs(rows.map((r) => r.tot)) ?? zeroAgg(), m: data.months.map((_, i) => sumAggs(rows.map((r) => r.m[i]))) }),
     [rows, data.months],
   )
 

@@ -1,18 +1,7 @@
 /** 抽屉里的只读小表：第一列与表头固定 */
-import type { CSSProperties, ReactNode } from 'react'
-import { tv } from '../../theme'
+import type { ReactNode } from 'react'
 import { cn, tableClass } from '../../ui/classes'
-
-export interface CellBar {
-  pct: number
-  token: string
-}
-
-function barStyle(bar: CellBar | null | undefined): CSSProperties | undefined {
-  if (!bar?.pct) return undefined
-  const color = tv(bar.token, 0.24)
-  return { backgroundImage: `linear-gradient(${color}, ${color})`, backgroundSize: `calc((100% - 6px) * ${bar.pct / 100}) calc(100% - 6px)`, backgroundPosition: 'left center', backgroundRepeat: 'no-repeat' }
-}
+import { cellBarStyle, type CellBar } from '../../utils/cellBar'
 
 export interface SimpleCol<T> {
   key: string
@@ -23,7 +12,7 @@ export interface SimpleCol<T> {
   bar?: (row: T) => CellBar | null
 }
 
-export default function SimpleTable<T>({ cols, rows, empty, rowClass, maxHeight }: { cols: SimpleCol<T>[]; rows: T[]; empty: string; rowClass?: (row: T) => string; maxHeight?: string }) {
+export default function SimpleTable<T>({ cols, rows, empty, rowClass, maxHeight, foot }: { cols: SimpleCol<T>[]; rows: T[]; empty: string; rowClass?: (row: T) => string; maxHeight?: string; /** 底部小计 / 合计行，固定在表格底部 */ foot?: T[] }) {
   if (!rows.length) return <div className="py-8 text-center text-sm text-subtle">{empty}</div>
   return (
     <div className={cn('overflow-auto rounded-lg border border-line', maxHeight)}>
@@ -41,13 +30,26 @@ export default function SimpleTable<T>({ cols, rows, empty, rowClass, maxHeight 
           {rows.map((r, ri) => (
             <tr key={ri} className={rowClass?.(r)}>
               {cols.map((c, i) => (
-                <td key={c.key} style={barStyle(c.bar?.(r))} className={cn('border-b border-line px-2.5 py-1.5 whitespace-nowrap text-fg-2', c.num && 'text-right num', i === 0 && 'sticky left-0 bg-surface')}>
+                <td key={c.key} style={cellBarStyle(c.bar?.(r))} className={cn('border-b border-line px-2.5 py-1.5 whitespace-nowrap text-fg-2', c.num && 'text-right num', i === 0 && 'sticky left-0 bg-surface')}>
                   {c.render(r)}
                 </td>
               ))}
             </tr>
           ))}
         </tbody>
+        {!!foot?.length && (
+          <tfoot className="sticky bottom-0 z-[2]">
+            {foot.map((r, ri) => (
+              <tr key={ri}>
+                {cols.map((c, i) => (
+                  <td key={c.key} className={cn('border-t border-line bg-surface-2 px-2.5 py-1.5 whitespace-nowrap text-fg', c.num && 'text-right num', i === 0 && 'sticky left-0', ri === foot.length - 1 && 'font-semibold')}>
+                    {c.render(r)}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tfoot>
+        )}
       </table>
     </div>
   )

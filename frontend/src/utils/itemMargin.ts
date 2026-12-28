@@ -24,6 +24,10 @@ export interface Agg {
   accRev: number
   noCost: number
   noPrice: number
+  /** 卖出的行（数量 > 0，不含退货）：单位售价、单位成本按它算，免得退货把平均值拉歪 */
+  soldQty: number
+  soldRev: number
+  soldCost: number
 }
 export interface MarginItem {
   code: string
@@ -46,27 +50,27 @@ export interface MarginResponse {
   items: { code: string; name: string; group: string; uom: string; cells: number[][] }[]
 }
 
-const zero = (): Agg => ({ qty: 0, rev: 0, cost: 0, accRev: 0, noCost: 0, noPrice: 0 })
+export const zeroAgg = (): Agg => ({ qty: 0, rev: 0, cost: 0, accRev: 0, noCost: 0, noPrice: 0, soldQty: 0, soldRev: 0, soldCost: 0 })
 function add(o: Agg, x: Agg): Agg {
   for (const k of Object.keys(o) as (keyof Agg)[]) o[k] += x[k]
   return o
 }
 export function sumAggs(list: (Agg | null)[]): Agg | null {
   const got = list.filter((x): x is Agg => !!x)
-  return got.length ? got.reduce(add, zero()) : null
+  return got.length ? got.reduce(add, zeroAgg()) : null
 }
 
 export function buildMargin(res: MarginResponse): MarginData {
   const n = res.months.length
-  const all = { tot: zero(), m: Array.from({ length: n }, (): Agg | null => null) }
+  const all = { tot: zeroAgg(), m: Array.from({ length: n }, (): Agg | null => null) }
   const items = res.items.map((it) => {
-    const out: MarginItem = { code: it.code, name: it.name, group: it.group, uom: it.uom, tot: zero(), m: Array.from({ length: n }, () => null) }
-    for (const [idx, qty, rev, cost, accRev, noCost, noPrice] of it.cells) {
+    const out: MarginItem = { code: it.code, name: it.name, group: it.group, uom: it.uom, tot: zeroAgg(), m: Array.from({ length: n }, () => null) }
+    for (const [idx, qty, rev, cost, accRev, noCost, noPrice, soldQty, soldRev, soldCost] of it.cells) {
       if (idx < 0 || idx >= n) continue
-      const x = { qty, rev, cost, accRev, noCost, noPrice }
-      out.m[idx] = add(out.m[idx] ?? zero(), x)
+      const x = { qty, rev, cost, accRev, noCost, noPrice, soldQty, soldRev, soldCost }
+      out.m[idx] = add(out.m[idx] ?? zeroAgg(), x)
       add(out.tot, x)
-      all.m[idx] = add(all.m[idx] ?? zero(), x)
+      all.m[idx] = add(all.m[idx] ?? zeroAgg(), x)
       add(all.tot, x)
     }
     return out
@@ -84,7 +88,8 @@ export function metricValue(o: Agg | null, metric: Metric): number | null {
     case '毛利':
       return round(o.rev - o.cost, 2)
     case '毛利率 %':
-      return Math.abs(o.rev) > EPS ? round(((o.rev - o.cost) * 100) / o.rev, 2) : null
+      // 退货多于卖出、净收入为负时，比例没有意义
+      return o.rev > EPS ? round(((o.rev - o.cost) * 100) / o.rev, 2) : null
     case '收入':
       return round(o.rev, 2)
     case '成本':
@@ -92,11 +97,33 @@ export function metricValue(o: Agg | null, metric: Metric): number | null {
     case '数量':
       return round(o.qty, 6)
     case '单位售价':
-      return Math.abs(o.qty) > EPS ? round(o.rev / o.qty, 4) : null
+      return o.soldQty > EPS ? round(o.soldRev / o.soldQty, 4) : null
     case '单位成本':
-      return Math.abs(o.qty) > EPS ? round(o.cost / o.qty, 4) : null
+      return o.soldQty > EPS ? round(o.soldCost / o.soldQty, 4) : null
   }
 }
+
+export interface DocAmount {
+  Qty: number
+  Rev: number
+  Cost: number
+}
+/** 一张单（或同方向的几张单小计）的指标：退货行的单价、毛利率按退的那批货算；只退钱的没有 */
+export function docMetric(r: DocAmount, metric: Metric): number | null {
+  const s = Math.abs(r.Qty) < EPS ? 0 : (isUnit(metric) || isPct(metric)) && r.Qty < 0 ? -1 : 1
+  if (!s && (isUnit(metric) || isPct(metric))) return null
+  const k = s || 1
+  return metricValue({ ...zeroAgg(), qty: r.Qty * k, rev: r.Rev * k, cost: r.Cost * k, soldQty: r.Qty * k, soldRev: r.Rev * k, soldCost: r.Cost * k }, metric)
+}
+/** 单据行按卖出 / 退货 / 仅退款分开小计；全是卖出时为空 */
+export function docSplit<T extends DocAmount>(rows: T[]): ({ label: string } & DocAmount)[] {
+  const out = ([['卖出', 1], ['退货', -1], ['仅退款', 0]] as const).flatMap(([label, s]) => {
+    const list = rows.filter((r) => (Math.abs(r.Qty) < EPS ? 0 : Math.sign(r.Qty)) === s)
+    return list.length ? [{ label, ...docSum(list) }] : []
+  })
+  return out.some((x) => x.label !== '卖出') ? out : []
+}
+export const docSum = (rows: DocAmount[]): DocAmount => rows.reduce<DocAmount>((a, r) => ({ Qty: a.Qty + r.Qty, Rev: a.Rev + r.Rev, Cost: a.Cost + r.Cost }), { Qty: 0, Rev: 0, Cost: 0 })
 
 export const isPct = (m: string) => m.includes('%')
 export const isUnit = (m: string) => m.startsWith('单位')
@@ -160,6 +187,13 @@ export function auditTable(d: AuditResult): AuditRow[] {
   if (!d.rows.length && !d.open.CumQty && !d.open.CumAmount) return []
   const edge = (DocType: string, b: AuditBalance): AuditRow => ({ DocDate: '', CreateDate: '', DocType, DocNum: '', Warehouse: '', Party: '', InQty: null, OutQty: null, UnitCost: null, Amount: null, ...b, edge: true })
   return [edge('期初结存', d.open), ...d.rows, edge('期末结存', d.close)]
+}
+
+/** 单位成本、结存单价共用的背景条刻度；结存接近 0 时结存单价会大得离谱，最多按单位成本的 2 倍算，免得其他条都看不见 */
+export function auditBarMax(rows: AuditRow[]): number {
+  const unit = barMax(rows.map((r) => r.UnitCost))
+  const cum = barMax(rows.map((r) => r.CumPrice))
+  return unit > 0 ? Math.max(unit, Math.min(cum, unit * 2)) : cum
 }
 
 /** 月份列表 → 首月 1 日到末月最后一天 */

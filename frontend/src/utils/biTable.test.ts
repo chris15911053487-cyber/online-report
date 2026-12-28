@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { applyColumnFilters, filterRows, isColumnFilterOn, listFilters, sortRows, sumColumns, summableColumns, toggleSort, toTsv } from './biTable'
+import { applyColumnFilters, filterRows, isColumnFilterOn, listFilters, sortRows, splitTotalRows, sumColumns, summableColumns, toggleSort, toTsv } from './biTable'
 
 const rows = [
   { No: 'A-10', Name: '客户乙', Amt: '1200.5', Rate: 0.1, Code: '007' },
@@ -96,5 +96,15 @@ describe('applyColumnFilters', () => {
   it('空条件不筛', () => {
     expect(isColumnFilterOn({ text: ' ', min: '', values: [] })).toBe(false)
     expect(nos({ No: { text: '' }, Days: {} })).toHaveLength(4)
+  })
+})
+
+describe('按正负分开小计', () => {
+  const def = { column: 'q', positive: '卖出', negative: '退货', zero: '仅退款', ratios: [{ column: 'u', top: 'c', bottom: 'q' }] }
+  it('小计行的比例按合计算；全是正数时不显示', () => {
+    const rows = [{ q: 100, c: 800 }, { q: 300, c: 3200 }, { q: -200, c: -3000 }]
+    expect(splitTotalRows(rows, ['q', 'c'], def)).toEqual([{ label: '卖出', values: { q: 400, c: 4000, u: 10 } }, { label: '退货', values: { q: -200, c: -3000, u: 15 } }])
+    expect(splitTotalRows(rows.slice(0, 2), ['q'], def)).toEqual([])
+    expect(splitTotalRows(rows, ['q'], undefined)).toEqual([])
   })
 })

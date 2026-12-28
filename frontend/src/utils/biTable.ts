@@ -2,7 +2,7 @@
  * 明细表（下钻明细面板）的纯逻辑：搜索、按列筛选、多列排序、合计、复制为 TSV。
  * 只处理已取回的结果行（≤ BI_MAX_ROWS），不再查库。
  */
-import { formatValue, toNumber, type BiColumnDef, type BiColumnSemantic, type BiListDef } from './bi'
+import { formatValue, toNumber, type BiColumnDef, type BiColumnSemantic, type BiListDef, type BiSplitTotals } from './bi'
 import type { BiRow } from './biOption'
 
 export interface SortKey {
@@ -107,6 +107,24 @@ export function sumColumns(rows: BiRow[], columns: string[]): Record<string, num
   const out: Record<string, number> = {}
   for (const c of columns) out[c] = rows.reduce((s, r) => s + (toNumber(r[c]) ?? 0), 0)
   return out
+}
+
+/** 按某列的正负分开小计；没有负数和 0 时不需要（返回空） */
+export function splitTotalRows(rows: BiRow[], sumCols: string[], def?: BiSplitTotals): { label: string; values: Record<string, number> }[] {
+  if (!def) return []
+  const sign = (r: BiRow) => Math.sign(toNumber(r[def.column]) ?? 0)
+  const groups = [[1, def.positive], [-1, def.negative], ...(def.zero ? [[0, def.zero]] : [])] as [number, string][]
+  const out = groups.flatMap(([s, label]) => {
+    const list = rows.filter((r) => sign(r) === s)
+    if (!list.length) return []
+    const values = sumColumns(list, sumCols)
+    for (const r of def.ratios || []) {
+      const t = sumColumns(list, [r.top, r.bottom])
+      if (Math.abs(t[r.bottom]) > 1e-6) values[r.column] = t[r.top] / t[r.bottom]
+    }
+    return [{ label, values, s }]
+  })
+  return out.some((g) => g.s !== 1) ? out.map(({ label, values }) => ({ label, values })) : []
 }
 
 /** 复制为 TSV（粘到 Excel 自动分列）：表头用显示名，数值保留原值不加千分位 */

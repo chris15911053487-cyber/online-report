@@ -488,7 +488,7 @@ export function cleanEncoding(type: BiCardType, enc: BiEncoding): BiEncoding {
     type === 'kpi'
       ? ['value', 'compare', 'label', 'format', 'unit', 'scale', 'trend']
       : type === 'table'
-        ? ['columns', 'dimension', 'deltaColumns', 'trend', 'barColumns', 'barShared', 'searchable', 'selectFilter', 'list', 'sumMode', 'sumColumns']
+        ? ['columns', 'dimension', 'deltaColumns', 'trend', 'barColumns', 'barShared', 'barStyle', 'negativeRed', 'splitTotals', 'searchable', 'selectFilter', 'list', 'sumMode', 'sumColumns']
         : type === 'waterfall'
           ? ['dimension', 'value', 'horizontal', 'series', 'total', 'subtotals', 'fromZero', 'trend', 'format', 'unit', 'scale', 'labels', 'columns']
           : type === 'sankey'
@@ -509,7 +509,10 @@ export function cleanEncoding(type: BiCardType, enc: BiEncoding): BiEncoding {
   if (type === 'pie') delete out.rightAxis
   // 瀑布图 / 桑基图只有一个数值列：多选时取第一个
   if ((type === 'waterfall' || type === 'sankey') && !out.value && enc.values?.length) out.value = enc.values[0]
-  if (type === 'table' && !out.barColumns?.length) delete out.barShared
+  if (type === 'table' && !out.barColumns?.length) {
+    delete out.barShared
+    delete out.barStyle
+  }
   // 合计：该类型不支持的方式去掉（如柱图切成饼图时的「图例」），不显示合计时不留列
   if (out.sumMode && !sumModesFor(type).includes(out.sumMode)) delete out.sumMode
   if (!out.sumMode) delete out.sumColumns
@@ -608,6 +611,7 @@ function encodingColumns(enc: BiEncoding): string[] {
   for (const v of enc.deltaColumns || []) cols.push(v)
   for (const v of enc.barColumns || []) cols.push(v)
   if (enc.selectFilter?.column) cols.push(enc.selectFilter.column)
+  if (enc.splitTotals) cols.push(enc.splitTotals.column, ...(enc.splitTotals.ratios || []).flatMap((r) => [r.column, r.top, r.bottom]))
   if (enc.list) for (const c of [enc.list.title, enc.list.subtitle, enc.list.level, ...(enc.list.metrics || []).flatMap((m) => [m.column, m.unitColumn])]) if (c) cols.push(c)
   for (const v of enc.sumColumns || []) cols.push(v)
   for (const c of enc.columns || []) cols.push(c.column, ...(c.labelColumn ? [c.labelColumn] : []))

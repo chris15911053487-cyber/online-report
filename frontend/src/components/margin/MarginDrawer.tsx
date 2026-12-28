@@ -4,7 +4,7 @@ import { Loader2, X } from 'lucide-react'
 import { Badge, Button, IconButton, Notice, Tabs } from '../../ui'
 import { cn } from '../../ui/classes'
 import { apiFetch } from '../../utils/api'
-import { barMax, barWidth, formatMetric, metricValue, METRICS, SLOT_TOKENS, type Agg, type MarginData, type MarginItem, type Metric } from '../../utils/itemMargin'
+import { barMax, barWidth, docMetric, docSplit, docSum, formatMetric, isPct, isUnit, metricValue, METRICS, SLOT_TOKENS, zeroAgg, type Agg, type DocAmount, type MarginData, type MarginItem, type Metric } from '../../utils/itemMargin'
 import MarginLines from './MarginLines'
 import SimpleTable, { type SimpleCol } from './SimpleTable'
 import StockAudit from './StockAudit'
@@ -84,6 +84,7 @@ function MonthTab({ item, data }: { item: MarginItem; data: MarginData }) {
       <H>毛利率</H>
       <MarginLines months={data.months} metric="毛利率 %" series={pct} height={180} />
       <H>逐月明细</H>
+      <p className="text-xs text-muted">数量、收入、成本、毛利已扣掉退货；单位售价、单位成本只算卖出的，不含退货。</p>
       <SimpleTable cols={cols} rows={rows} empty="没有数据" />
     </>
   )
@@ -92,7 +93,7 @@ function MonthTab({ item, data }: { item: MarginItem; data: MarginData }) {
 interface DocRow {
   DocDate: string
   DocType: string
-  DocNum: number
+  DocNum: number | null
   CardCode: string
   CardName: string
   Qty: number
@@ -103,22 +104,28 @@ interface DocRow {
 function DocsTab({ item, cond }: { item: MarginItem; cond: MarginCond }) {
   const { data, error } = useItemQuery<{ rows: DocRow[]; truncated: boolean }>('/item-margin/lines', cond, item.code)
   if (!data) return <Waiting error={error} />
-  const agg = (r: DocRow): Agg => ({ qty: r.Qty, rev: r.Rev, cost: r.Cost, accRev: 0, noCost: 0, noPrice: 0 })
-  const max = barMax(data.rows.flatMap((r) => [metricValue(agg(r), '单位售价'), metricValue(agg(r), '单位成本')]))
-  const m = (r: DocRow, k: Metric) => formatMetric(metricValue(agg(r), k), k)
+  const max = barMax(data.rows.flatMap((r) => [docMetric(r, '单位售价'), docMetric(r, '单位成本')]))
+  // 合计行混着卖出和退货，单价没有意义，不显示
+  const m = (r: DocRow, k: Metric) => {
+    if (r.DocDate === '合计' && isUnit(k)) return ''
+    const v = r.DocDate === '合计' && isPct(k) ? metricValue({ ...zeroAgg(), rev: r.Rev, cost: r.Cost }, k) : docMetric(r, k)
+    return v != null && v < 0 ? <span className="text-danger">{formatMetric(v, k)}</span> : formatMetric(v, k)
+  }
+  const footRow = (label: string, x: DocAmount): DocRow => ({ ...x, DocDate: label, DocType: '', DocNum: null, CardCode: '', CardName: '' })
+  const foot = data.rows.length ? [...docSplit(data.rows).map((x) => footRow(x.label, x)), footRow('合计', docSum(data.rows))] : []
   const cols: SimpleCol<DocRow>[] = [
     { key: 'd', label: '日期', render: (r) => r.DocDate },
     { key: 't', label: '单据', render: (r) => r.DocType },
     { key: 'n', label: '单号', render: (r) => r.DocNum },
     { key: 'c', label: '客户', render: (r) => <span title={r.CardCode}>{r.CardName}</span> },
-    ...(['数量', '单位售价', '单位成本', '收入', '成本', '毛利', '毛利率 %'] as Metric[]).map((k) => ({ key: k, label: k, num: true, render: (r: DocRow) => m(r, k), bar: (r: DocRow) => (UNIT_TOKEN[k] ? { pct: barWidth(metricValue(agg(r), k), max), token: UNIT_TOKEN[k] } : null) })),
+    ...(['数量', '单位售价', '单位成本', '收入', '成本', '毛利', '毛利率 %'] as Metric[]).map((k) => ({ key: k, label: k, num: true, render: (r: DocRow) => m(r, k), bar: (r: DocRow) => (UNIT_TOKEN[k] ? { pct: barWidth(docMetric(r, k), max), token: UNIT_TOKEN[k] } : null) })),
   ]
   return (
     <>
       <p className="text-xs text-muted">
         共 {data.rows.length} 行，条件与主表相同，相加等于主表的收入和成本。{data.truncated && '行数太多，只显示最近的这些，相加会小于主表。'}
       </p>
-      <SimpleTable cols={cols} rows={data.rows} empty="没有单据" maxHeight="max-h-[70vh]" />
+      <SimpleTable cols={cols} rows={data.rows} empty="没有单据" maxHeight="max-h-[70vh]" foot={foot} />
     </>
   )
 }

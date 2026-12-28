@@ -266,6 +266,36 @@ function normalizeEncoding(input, type, where) {
     if (!r.ok) return r;
   }
   if (e.barShared) out.barShared = true;
+  // 数据条画法：不写 = 条在左、数字在条末端；cell = 画成单元格背景，数字靠右，不占额外宽度
+  if (e.barStyle != null && e.barStyle !== '') {
+    if (e.barStyle !== 'cell') return fail(`${where} encoding.barStyle 须为 cell，不写为条 + 数字`);
+    if (type === 'table') out.barStyle = 'cell';
+  }
+  if (e.negativeRed && type === 'table') out.negativeRed = true;
+  // 明细面板合计上方按某列正负分开小计（如卖出 / 退货）；ratios：小计行里按「分子合计 ÷ 分母合计」算的列
+  if (e.splitTotals != null && type === 'table') {
+    const s = e.splitTotals;
+    if (!isPlainObject(s)) return fail(`${where} encoding.splitTotals 须为 { column, positive, negative, zero?, ratios? }`);
+    const by = column(s.column, where, 'splitTotals.column');
+    if (!by.ok) return by;
+    const positive = str(s.positive, 32);
+    const negative = str(s.negative, 32);
+    const zero = str(s.zero, 32);
+    if (!by.value || !positive || !negative) return fail(`${where} encoding.splitTotals 须设置 column、positive、negative`);
+    if (s.ratios != null && (!Array.isArray(s.ratios) || s.ratios.length > 10)) return fail(`${where} encoding.splitTotals.ratios 须为 ≤10 项的数组`);
+    const ratios = [];
+    for (const r of s.ratios || []) {
+      const item = {};
+      for (const f of ['column', 'top', 'bottom']) {
+        const c = column(r?.[f], where, `splitTotals.ratios.${f}`);
+        if (!c.ok) return c;
+        if (!c.value) return fail(`${where} encoding.splitTotals.ratios 每项须有 column、top、bottom`);
+        item[f] = c.value;
+      }
+      ratios.push(item);
+    }
+    out.splitTotals = { column: by.value, positive, negative, ...(zero ? { zero } : {}), ...(ratios.length ? { ratios } : {}) };
+  }
   // 表格：搜索框；点一行把该行某列的值写进看板筛选（选中联动其它卡片）
   if (e.searchable && type === 'table') out.searchable = true;
   if (e.list != null && type === 'table') {
@@ -440,6 +470,7 @@ function encodingColumns(enc) {
   for (const v of enc.barColumns || []) cols.push(v);
   for (const v of enc.sumColumns || []) cols.push(v);
   if (enc.selectFilter) cols.push(enc.selectFilter.column);
+  if (enc.splitTotals) cols.push(enc.splitTotals.column, ...(enc.splitTotals.ratios || []).flatMap((r) => [r.column, r.top, r.bottom]));
   if (enc.list) cols.push(...[enc.list.title, enc.list.subtitle, enc.list.level, ...(enc.list.metrics || []).flatMap((m) => [m.column, m.unitColumn])].filter(Boolean));
   for (const c of enc.columns || []) cols.push(c.column, ...(c.labelColumn ? [c.labelColumn] : []));
   return cols;
