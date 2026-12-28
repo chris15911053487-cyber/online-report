@@ -61,6 +61,13 @@ export function sortRows(rows: BiRow[], sorts: SortKey[]): BiRow[] {
     .map((x) => x.r)
 }
 
+/** 单元格文字，带上下面的小字列（搜索、筛选用） */
+const fullText = (r: BiRow, c: BiColumnDef) => (c.subColumn ? `${cellText(r[c.column], c)} ${cellText(r[c.subColumn], {})}` : cellText(r[c.column], c))
+
+/** 小字列拆成紧跟在后的单独一列（复制、导出用） */
+export const expandSubColumns = (cols: BiColumnDef[]): BiColumnDef[] =>
+  cols.flatMap((c) => (c.subColumn && !cols.some((x) => x.column === c.subColumn) ? [c, { column: c.subColumn, label: c.subLabel || c.subColumn }] : [c]))
+
 /**
  * 搜索（任一列包含）+ 按列筛选（每列包含，全部满足）；不区分大小写，按显示文字匹配。
  */
@@ -73,10 +80,10 @@ export function filterRows(rows: BiRow[], cols: BiColumnDef[], search: string, c
   const byName = new Map(cols.map((c) => [c.column, c]))
   return rows.filter((r) => {
     for (const [c, v] of per) {
-      if (!cellText(r[c], byName.get(c) ?? {}).toLowerCase().includes(v)) return false
+      if (!fullText(r, byName.get(c) ?? { column: c }).toLowerCase().includes(v)) return false
     }
     if (!q) return true
-    return cols.some((c) => cellText(r[c.column], c).toLowerCase().includes(q))
+    return cols.some((c) => fullText(r, c).toLowerCase().includes(q))
   })
 }
 

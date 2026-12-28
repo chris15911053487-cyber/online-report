@@ -9,7 +9,7 @@ import SparkCell from './SparkCell'
 import { columnLabel, sameRow, type BiRow } from '../../utils/biOption'
 import { cellBarStyle } from '../../utils/cellBar'
 import { barWidth, SLOT_TOKENS } from '../../utils/itemMargin'
-import { filterRows, sortRows, splitTotalRows, sumColumns, summableColumns, toggleSort, type SortKey } from '../../utils/biTable'
+import { expandSubColumns, filterRows, sortRows, splitTotalRows, sumColumns, summableColumns, toggleSort, type SortKey } from '../../utils/biTable'
 
 interface Props {
   rows: BiRow[]
@@ -90,7 +90,7 @@ export default function DetailTable({ rows, columns, encoding, semantics, onRow,
             </button>
           )}
         </span>
-        <div className="ml-auto flex items-center gap-1.5">{toolbar?.({ rows: visible, columns })}</div>
+        <div className="ml-auto flex items-center gap-1.5">{toolbar?.({ rows: visible, columns: expandSubColumns(columns) })}</div>
       </div>
 
       <div className="overflow-auto border border-line rounded-lg flex-1 min-h-0">
@@ -187,6 +187,7 @@ export default function DetailTable({ rows, columns, encoding, semantics, onRow,
                         className={`${base} ${encoding.negativeRed && num && (toNumber(v) ?? 0) < 0 ? 'text-danger' : 'text-fg-2'} ${num ? 'text-right tabular-nums' : ''}`}
                       >
                         {c.format || c.scale ? formatValue(v, cellFormat(c)) : v == null ? '' : String(v)}
+                        {c.subColumn && r[c.subColumn] != null && r[c.subColumn] !== '' && <span className="block text-[11px] leading-4 text-subtle">{String(r[c.subColumn])}</span>}
                       </td>
                     )
                   })}

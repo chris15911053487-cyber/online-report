@@ -44,6 +44,8 @@ function save(k: string, v: unknown) {
   }
 }
 
+const fullName = (it: { code: string; name: string; spec: string }) => [it.code, it.name, it.spec].filter(Boolean).join(' ')
+
 function thisMonth() {
   const d = new Date()
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
@@ -166,7 +168,7 @@ export default function ItemMarginView() {
     })
   }, [data, picks])
   const compare = useMemo(
-    () => charts.map((m) => pickedItems.map(({ it, slot }): LineSeries => ({ name: `${it.code} ${it.name}`, label: it.name || it.code, slot, vals: it.m.map((x) => metricValue(x, m)) }))),
+    () => charts.map((m) => pickedItems.map(({ it, slot }): LineSeries => ({ name: fullName(it), label: it.name || it.code, slot, vals: it.m.map((x) => metricValue(x, m)) }))),
     [charts, pickedItems],
   )
   const overall = useMemo(() => {
@@ -257,9 +259,9 @@ export default function ItemMarginView() {
             <h2 className="font-semibold text-sm text-fg mb-2">单品对比</h2>
             <div className="flex flex-wrap gap-2 mb-2">
               {pickedItems.map(({ it, slot }) => (
-                <span key={it.code} className="inline-flex items-center gap-1.5 pl-2 pr-0.5 py-0.5 rounded-lg border border-line bg-surface text-[12.5px] text-fg-2" title={`${it.code} ${it.name}`}>
+                <span key={it.code} className="inline-flex items-center gap-1.5 pl-2 pr-0.5 py-0.5 rounded-lg border border-line bg-surface text-[12.5px] text-fg-2" title={fullName(it)}>
                   <SlotKey slot={slot} />
-                  <span className="max-w-[11rem] truncate">{it.name || it.code}</span>
+                  <span className="max-w-[11rem] truncate">{it.name || it.code}{it.spec && <span className="text-subtle"> {it.spec}</span>}</span>
                   <button type="button" className="p-1 rounded text-muted hover:text-fg hover:bg-surface-2" aria-label={`从对比图去掉 ${it.code}`} onClick={() => toggle(it.code)}><X className="w-3 h-3" /></button>
                 </span>
               ))}

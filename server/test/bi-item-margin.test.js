@@ -27,6 +27,7 @@ test('单品毛利模板：查询、图表、看板都通过保存时的校验',
   assert.deepEqual(enc.selectFilter, { filter: 'itemCode', column: 'ItemCode', tab: '单品明细' });
   assert.equal(enc.columns.find((c) => c.column === 'Trend').format, 'spark');
   assert.equal(enc.columns.find((c) => c.column === 'M12').labelColumn, 'L12');
+  assert.equal(enc.columns.find((c) => c.column === 'ItemName').subColumn, 'Spec');
   const drill = charts.get('item_month_table').drill[0].encoding;
   assert.equal(drill.barStyle, 'cell');
   assert.equal(drill.splitTotals.ratios.length, 3);

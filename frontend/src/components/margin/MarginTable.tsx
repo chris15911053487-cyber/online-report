@@ -23,6 +23,8 @@ interface Col {
   tip?: string
 }
 
+const SPEC_COL: Col = { key: 'spec', label: '规格', kind: 'text', metric: '', value: (it) => it.spec }
+
 /** 一次最多画这么多行，其余点「显示更多」 */
 const PAGE = 200
 const FROZEN_W = [150, 170, 112]
@@ -103,7 +105,10 @@ const Row = memo(function Row({ it, cols, metric, checked, selected, isPc, onTog
             ) : c.kind === 'spark' ? (
               <MarginSpark code={it.code} metric={c.metric} vals={it.m.map((x) => metricValue(x, c.metric as Metric))} />
             ) : c.key === 'name' ? (
-              <span className="block truncate" title={it.name}>{it.name}</span>
+              <span className="block" title={[it.name, it.spec].filter(Boolean).join('\n')}>
+                <span className="block truncate">{it.name}</span>
+                {it.spec && <span className="block truncate text-[11px] leading-4 text-subtle">{it.spec}</span>}
+              </span>
             ) : c.key === 'warn' ? (
               <span className="text-warning">{String(v ?? '')}</span>
             ) : (
@@ -154,7 +159,7 @@ export default function MarginTable({ data, metric, picked, onToggle, onOpen, fs
   const cols = useMemo(() => allCols.filter((c) => !hidden.includes(c.key)), [allCols, hidden])
   const rows = useMemo(() => {
     const q = search.trim().toLowerCase()
-    const list = q ? data.items.filter((it) => [it.code, it.name, it.group, warnText(it.tot)].some((s) => s.toLowerCase().includes(q))) : data.items
+    const list = q ? data.items.filter((it) => [it.code, it.name, it.spec, it.group, warnText(it.tot)].some((s) => s.toLowerCase().includes(q))) : data.items
     const col = sort && allCols.find((c) => c.key === sort.key)
     if (!sort || !col) return list
     return list
@@ -170,7 +175,7 @@ export default function MarginTable({ data, metric, picked, onToggle, onOpen, fs
   }, [data, search, sort, allCols])
   /** 合计行：毛利率按合计重算；单价混在一起没有意义，不算 */
   const total = useMemo<MarginItem>(
-    () => ({ code: '合计', name: '', group: '', uom: '', tot: sumAggs(rows.map((r) => r.tot)) ?? zeroAgg(), m: data.months.map((_, i) => sumAggs(rows.map((r) => r.m[i]))) }),
+    () => ({ code: '合计', name: '', spec: '', group: '', uom: '', tot: sumAggs(rows.map((r) => r.tot)) ?? zeroAgg(), m: data.months.map((_, i) => sumAggs(rows.map((r) => r.m[i]))) }),
     [rows, data.months],
   )
 
@@ -193,7 +198,8 @@ export default function MarginTable({ data, metric, picked, onToggle, onOpen, fs
     }
   }
   const headText = (c: Col) => (c.group ? `${c.group}·${c.label}` : c.label)
-  const outCols = cols.filter((c) => c.kind !== 'spark')
+  // 规格在页面上写在名称下面，复制、导出时单独一列
+  const outCols = cols.filter((c) => c.kind !== 'spark').flatMap((c) => (c.key === 'name' ? [c, SPEC_COL] : [c]))
   const copy = async () => {
     const clean = (v: string | number | null) => String(v ?? '').replace(/[\t\r\n]+/g, ' ')
     try {

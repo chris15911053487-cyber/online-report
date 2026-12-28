@@ -23,6 +23,13 @@ test('库存与齐套模板：查询、图表、看板都通过保存时的校�
   assert.ok(r.ok, r.error);
   assert.equal(r.value.cards.length, tpl.charts.length);
   assert.equal(charts.get('fg_overview').encoding.list.title, 'ItemName');
+  assert.equal(charts.get('fg_overview').encoding.list.note, 'Spec');
+  // 凡是显示物料名称的表格都带规格；引用了查询里没有的列会报错
+  const tables = [...charts.values()].flatMap((c) => [c, ...(c.drill || [])]).flatMap((c) => c.encoding.columns || []).filter((c) => c.column === 'ItemName');
+  assert.ok(tables.length >= 6 && tables.every((c) => c.subColumn === 'Spec'));
+  const fg = tpl.charts.find((c) => c.chartKey === 'fg_shared_parts');
+  const bad = validateChartInput({ ...fg, encoding: { columns: [{ column: 'ItemName', subColumn: 'Nope' }] } }, queries);
+  assert.match(bad.error || JSON.stringify(bad.value.warnings || ''), /Nope/);
   assert.deepEqual(charts.get('fg_overview').encoding.list.metrics.map((m) => m.column), ['OnHand', 'Available', 'StockDays']);
   assert.deepEqual([...charts.values()].filter((c) => c.type === 'kpi').map((c) => c.encoding.value), ['OnHand', 'Available', 'MaxBuild', 'TotalSupply', 'MaxBuild']);
   assert.deepEqual([...new Set(r.value.cards.map((c) => c.tab))], ['成品', '共用子件']);

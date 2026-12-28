@@ -299,7 +299,7 @@ cd frontend && npm run lint:colors    # 检查是否有写死的颜色（主题�
 - 权限跟菜单走：`/item-margin/options | run | lines | audit | export` 每次都查菜单的启用状态和可见角色；导出另需 `export-excel` 角色。
 - 新增其他内置功能页：在 `router.ts` 的 `BUILTIN_PAGES`（菜单 routeKey → 视图）登记。
 
-表格列的两个通用设置（目前由模板或 JSON 模式配置）：`labelColumn` = 表头取第一行该列的值，值为空时不显示这一列（动态月份列）；`format: 'spark'` = 行内迷你走势（`SparkCell.tsx`，单元格值为逗号分隔的数字，空 = 没有数）。`selectFilter.tab` = 点行后切到该页签。格式 `price` = 单价，最多 4 位小数，不参与合计。
+表格列的三个通用设置（目前由模板或 JSON 模式配置）：`labelColumn` = 表头取第一行该列的值，值为空时不显示这一列（动态月份列）；`subColumn` = 本列下面用小字显示的另一列（如名称下的规格 `OITM.Spec`；搜索能搜到，明细面板复制 / 导出时单独一列；列表样式对应 `list.note`）；`format: 'spark'` = 行内迷你走势（`SparkCell.tsx`，单元格值为逗号分隔的数字，空 = 没有数）。`selectFilter.tab` = 点行后切到该页签。格式 `price` = 单价，最多 4 位小数，不参与合计。
 
 **📌 对话结果收藏到看板**（仅管理员）：Agent 页结果卡片、AI 助手回答下方，凡本轮用 `run_sql` 临时查出的数，都显示「收藏到看板」。点击后**新标签页**打开「BI 看板管理」（对话页不动），弹窗展示原问题与 SQL →「AI 整理成查询」：保持口径，把写死的月份 / 日期 / 编码改成参数（如 GETDATE 推算的上月 → `@period`，`TOP 5` → `TOP (@top)` 默认 5），补名称、口径、列语义、示例问法（第一条用原问法），推荐 1~3 张图表 → 试运行与自我修正同 AI 起草 → 之后同样是确认查询 → 确认图表。SQL 经 `localStorage`（`bi_pending_pin`，10 分钟内有效，读到即清除）传给新标签页。接口 `POST /admin/bi/ai/draft-from-sql`（`{ sql, question }`）。
 

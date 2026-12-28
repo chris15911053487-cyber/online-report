@@ -612,9 +612,9 @@ function encodingColumns(enc: BiEncoding): string[] {
   for (const v of enc.barColumns || []) cols.push(v)
   if (enc.selectFilter?.column) cols.push(enc.selectFilter.column)
   if (enc.splitTotals) cols.push(enc.splitTotals.column, ...(enc.splitTotals.ratios || []).flatMap((r) => [r.column, r.top, r.bottom]))
-  if (enc.list) for (const c of [enc.list.title, enc.list.subtitle, enc.list.level, ...(enc.list.metrics || []).flatMap((m) => [m.column, m.unitColumn])]) if (c) cols.push(c)
+  if (enc.list) for (const c of [enc.list.title, enc.list.note, enc.list.subtitle, enc.list.level, ...(enc.list.metrics || []).flatMap((m) => [m.column, m.unitColumn])]) if (c) cols.push(c)
   for (const v of enc.sumColumns || []) cols.push(v)
-  for (const c of enc.columns || []) cols.push(c.column, ...(c.labelColumn ? [c.labelColumn] : []))
+  for (const c of enc.columns || []) cols.push(c.column, ...[c.labelColumn, c.subColumn].filter((x): x is string => !!x))
   return cols
 }
 

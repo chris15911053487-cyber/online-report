@@ -529,11 +529,12 @@ function TableBody({
                   // 文字列限宽，个别超长名称不撑开整列；鼠标停留看全文
                   <td
                     key={c.column}
-                    title={!num && v != null ? String(v) : undefined}
+                    title={!num && v != null ? [v, c.subColumn && r[c.subColumn]].filter(Boolean).join('\n') : undefined}
                     style={cellBar && c.column in scale ? cellBarStyle({ pct: barWidth(toNumber(v), scale[c.column]), token: SLOT_TOKENS[barCols.indexOf(c.column) % SLOT_TOKENS.length] }) : undefined}
                     className={`px-2.5 py-1.5 whitespace-nowrap ${encoding.negativeRed && num && (toNumber(v) ?? 0) < 0 ? 'text-danger' : 'text-fg-2'} ${num ? 'text-right tabular-nums' : 'max-w-[16rem] truncate'}`}
                   >
                     {c.format || c.scale ? formatValue(v, cellFormat(c)) : v == null ? '' : String(v)}
+                    {c.subColumn && r[c.subColumn] != null && r[c.subColumn] !== '' && <span className="block text-[11px] leading-4 text-subtle truncate">{String(r[c.subColumn])}</span>}
                   </td>
                 )
               })}

@@ -2,7 +2,7 @@
  * 多层 BOM 齐套：半成品先用现有库存，不够的部分再往下拆到原料，算最多能做多少个成品。
  *
  * 输入行（每行一条 BOM 关系，已按「父件 + 子件」合并）：
- *   Father, ItemCode, UnitQty（做 1 个父件的用量）, ItemName, Uom, InvntItem（'Y' / 'N'）, Available, HasBom, Lvl
+ *   Father, ItemCode, UnitQty（做 1 个父件的用量）, ItemName, Spec, Uom, InvntItem（'Y' / 'N'）, Available, HasBom, Lvl
  *
  * 规则：
  * - 有下级的物料 = 半成品：需求先扣现有可用，差额按它的 BOM 展开；没有下级的 = 原料，差额就是缺料
@@ -19,7 +19,7 @@ const MAX_LEVEL = 10;
 
 const SUMMARY_COLUMNS = { MaxBuild: 'decimal', Bottleneck: 'nvarchar', SemiCount: 'int', MakeCount: 'int', BuildText: 'nvarchar' };
 const LINE_COLUMNS = {
-  ItemCode: 'nvarchar', ItemName: 'nvarchar', Lvl: 'int', Kind: 'nvarchar', MaxBuild: 'decimal', Available: 'decimal',
+  ItemCode: 'nvarchar', ItemName: 'nvarchar', Spec: 'nvarchar', Lvl: 'int', Kind: 'nvarchar', MaxBuild: 'decimal', Available: 'decimal',
   UnitQty: 'decimal', NeedQty: 'decimal', MakeQty: 'decimal', Uom: 'nvarchar', Note: 'nvarchar',
 };
 
@@ -44,7 +44,7 @@ function buildGraph(rows, rootCode) {
     const child = nodeOf(r.ItemCode);
     if (child !== root) {
       Object.assign(child, {
-        code: r.ItemCode, name: r.ItemName || '', uom: r.Uom || '', stocked: r.InvntItem !== 'N',
+        code: r.ItemCode, name: r.ItemName || '', spec: r.Spec || null, uom: r.Uom || '', stocked: r.InvntItem !== 'N',
         hasBom: !!r.HasBom, lvl: Math.max(child.lvl || 0, num(r.Lvl)),
       });
       child.available = child.stocked ? num(r.Available) : 0;
@@ -150,6 +150,7 @@ function explodeLines(rows, rootCode) {
       return {
         ItemCode: n.code,
         ItemName: n.name,
+        Spec: n.spec,
         Lvl: n.lvl,
         Kind: isLeaf(n) ? '原料' : n.stocked ? '半成品' : '虚拟件',
         MaxBuild: limit == null ? null : round(limit),

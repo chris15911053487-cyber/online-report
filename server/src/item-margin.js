@@ -98,7 +98,7 @@ function cellsQuery(input) {
   GROUP BY E.ItemCode, DATEDIFF(MONTH, ${FIRST}, E.DocDate)
 )
 SELECT TOP (${MAX_CELLS + 1}) A.ItemCode, A.Idx, A.Qty, A.Rev, A.Cost, A.AccRev, A.NoCost, A.NoPrice, A.SoldQty, A.SoldRev, A.SoldCost,
-  ISNULL(N.ItemName, N'服务 / 费用类') AS ItemName, G.ItmsGrpNam AS GroupName, N.InvntryUom AS Uom
+  ISNULL(N.ItemName, N'服务 / 费用类') AS ItemName, NULLIF(LTRIM(RTRIM(N.Spec)), N'') AS Spec, G.ItmsGrpNam AS GroupName, N.InvntryUom AS Uom
 FROM A LEFT JOIN OITM N ON N.ItemCode = A.ItemCode LEFT JOIN OITB G ON G.ItmsGrpCod = N.ItmsGrpCod
 ORDER BY A.ItemCode, A.Idx`,
   };
@@ -143,7 +143,7 @@ function shapeItems(rows) {
   const map = new Map();
   for (const r of rows) {
     // SQL Server 比较不分大小写，GROUP BY 出来同一编码只有一种写法
-    if (!map.has(r.ItemCode)) map.set(r.ItemCode, { code: r.ItemCode, name: r.ItemName || '', group: r.GroupName || '', uom: r.Uom || '', cells: [] });
+    if (!map.has(r.ItemCode)) map.set(r.ItemCode, { code: r.ItemCode, name: r.ItemName || '', spec: r.Spec || '', group: r.GroupName || '', uom: r.Uom || '', cells: [] });
     map.get(r.ItemCode).cells.push([Number(r.Idx), n6(r.Qty), n6(r.Rev), n6(r.Cost), n6(r.AccRev), Number(r.NoCost) || 0, Number(r.NoPrice) || 0, n6(r.SoldQty), n6(r.SoldRev), n6(r.SoldCost)]);
   }
   return [...map.values()];

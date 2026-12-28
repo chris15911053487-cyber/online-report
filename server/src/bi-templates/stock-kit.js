@@ -52,7 +52,7 @@ const KIT_CTE = `WITH Bom AS (
   WHERE W.ItemCode IN (SELECT ItemCode FROM Bom) AND ${whsIn('W.WhsCode')}
   GROUP BY W.ItemCode
 ), Base AS (
-  SELECT B.Seq, B.ItemCode, I.ItemName, I.InvntryUom AS Uom, I.InvntItem, B.UnitQty,
+  SELECT B.Seq, B.ItemCode, I.ItemName, NULLIF(LTRIM(RTRIM(I.Spec)), N'') AS Spec, I.InvntryUom AS Uom, I.InvntItem, B.UnitQty,
     CAST(B.UnitQty * ISNULL(@planQty, 1) AS DECIMAL(28, 6)) AS CheckQty,
     ISNULL(S.OnHand, 0) AS OnHand, ISNULL(S.Committed, 0) AS Committed, ISNULL(S.OnOrder, 0) AS OnOrder,
     ISNULL(S.OnHand, 0) - ISNULL(S.Committed, 0) AS Available
@@ -78,7 +78,7 @@ const KIT_CTE = `WITH Bom AS (
  * @param {string} fgWhere OITM（别名 T0）的过滤条件
  */
 const supplyCte = (fgWhere) => `WITH Fg AS (
-  SELECT T0.ItemCode, T0.ItemName, T0.InvntryUom AS Uom FROM OITM T0 WHERE ${fgWhere}
+  SELECT T0.ItemCode, T0.ItemName, NULLIF(LTRIM(RTRIM(T0.Spec)), N'') AS Spec, T0.InvntryUom AS Uom FROM OITM T0 WHERE ${fgWhere}
 ), Stock AS (
   SELECT W.ItemCode, SUM(W.OnHand) AS OnHand, SUM(W.IsCommited) AS Committed
   FROM OITW W WHERE ${whsIn('W.WhsCode')}
@@ -114,7 +114,7 @@ const supplyCte = (fgWhere) => `WITH Fg AS (
     SUM(P.IsSemi) OVER (PARTITION BY P.Father) AS SemiCount
   FROM Part P
 ), Calc AS (
-  SELECT F.ItemCode, F.ItemName, F.Uom, ISNULL(S.OnHand, 0) AS OnHand, ISNULL(S.Committed, 0) AS Committed,
+  SELECT F.ItemCode, F.ItemName, F.Spec, F.Uom, ISNULL(S.OnHand, 0) AS OnHand, ISNULL(S.Committed, 0) AS Committed,
     ISNULL(S.OnHand, 0) - ISNULL(S.Committed, 0) AS Available, R.MaxBuild,
     ISNULL(S.OnHand, 0) - ISNULL(S.Committed, 0) + ISNULL(R.MaxBuild, 0) AS TotalSupply,
     ISNULL(U.UsedQty, 0) AS UsedQty, ISNULL(U.OutMonths, 0) AS OutMonths,
@@ -163,7 +163,7 @@ const multiSql = (compute) => `WITH Tree AS (
   WHERE T1.Type = 4 AND T1.Quantity > 0
   GROUP BY E.Father, E.ItemCode, E.Lvl
 )
-SELECT Q.Father, Q.ItemCode, Q.UnitQty, Q.Lvl, I.ItemName, I.InvntryUom AS Uom, I.InvntItem, ISNULL(S.Available, 0) AS Available,
+SELECT Q.Father, Q.ItemCode, Q.UnitQty, Q.Lvl, I.ItemName, NULLIF(LTRIM(RTRIM(I.Spec)), N'') AS Spec, I.InvntryUom AS Uom, I.InvntItem, ISNULL(S.Available, 0) AS Available,
   CASE WHEN EXISTS (SELECT 1 FROM OITT X WHERE X.Code = Q.ItemCode) THEN 1 ELSE 0 END AS HasBom
 FROM Qty Q
 INNER JOIN OITM I ON I.ItemCode = Q.ItemCode
@@ -190,7 +190,7 @@ ORDER BY T0.WhsCode`,
     label: '物料可供量',
     description: '某个物料现在可用多少、现有子件齐套还能加工多少、合计能供多少、够用多少天、瓶颈料是哪个',
     sqlText: `${supplyCte('T0.ItemCode = @itemCode')}
-SELECT T0.ItemCode, T0.ItemName, T0.Uom, T0.OnHand, T0.Committed, T0.Available, T0.MaxBuild, T0.TotalSupply,
+SELECT T0.ItemCode, T0.ItemName, T0.Spec, T0.Uom, T0.OnHand, T0.Committed, T0.Available, T0.MaxBuild, T0.TotalSupply,
   T0.MonthlyUse, T0.StockDays, T0.SupplyDays, T0.Bottleneck, T0.SharedBy,
   CASE WHEN T0.SupplyDays IS NULL THEN N'近 12 个月没有消耗'
     ELSE N'约够 ' + CAST(CAST(T0.SupplyDays AS INT) AS NVARCHAR(20)) + N' 天' END AS SupplyText,
@@ -203,7 +203,7 @@ SELECT T0.ItemCode, T0.ItemName, T0.Uom, T0.OnHand, T0.Committed, T0.Available, 
 FROM Supply T0`,
     params: [P_ITEM, P_WHS],
     columns: [
-      attr('ItemCode', '物料编码'), dim('ItemName', '物料名称'), attr('Uom', '单位'), num('OnHand', '现存'),
+      attr('ItemCode', '物料编码'), dim('ItemName', '物料名称'), attr('Spec', '规格'), attr('Uom', '单位'), num('OnHand', '现存'),
       num('Committed', '已承诺'), num('Available', '可用'), num('MaxBuild', '齐套可加工'), num('TotalSupply', '合计可供'),
       num('MonthlyUse', '月均消耗'), num('StockDays', '库存够用天数', 'integer'), num('SupplyDays', '合计够用天数', 'integer'),
       attr('Bottleneck', '瓶颈料'), num('SharedBy', '瓶颈料被几个成品用', 'integer'), attr('SupplyText', '合计够用多久'),
@@ -232,7 +232,7 @@ FROM Supply T0`,
     sqlText: multiSql('kit-lines'),
     params: [P_ITEM, P_WHS],
     columns: [
-      attr('ItemCode', '物料编码'), dim('ItemName', '物料名称'), attr('Lvl', '层级'), dim('Kind', '类型'),
+      attr('ItemCode', '物料编码'), dim('ItemName', '物料名称'), attr('Spec', '规格'), attr('Lvl', '层级'), dim('Kind', '类型'),
       num('MaxBuild', '够做成品数'), num('Available', '可用量'), num('UnitQty', '每个成品总用量'), num('NeedQty', '做到最多时需要'),
       num('MakeQty', '要现做'), attr('Uom', '单位'), dim('Note', '提示'),
     ],
@@ -244,7 +244,7 @@ FROM Supply T0`,
     label: '成品总览',
     description: '所有成品各有多少可用库存、齐套还能加工多少、够用多少天、瓶颈料是哪个',
     sqlText: `${supplyCte(isFinished('T0'))}
-SELECT T0.ItemCode, T0.ItemName, T0.Uom, T0.OnHand, T0.Available, T0.MaxBuild, T0.TotalSupply, T0.MonthlyUse,
+SELECT T0.ItemCode, T0.ItemName, T0.Spec, T0.Uom, T0.OnHand, T0.Available, T0.MaxBuild, T0.TotalSupply, T0.MonthlyUse,
   T0.StockDays, T0.SupplyDays, T0.Bottleneck, T0.SharedBy,
   CASE WHEN T0.SemiCount > 0 THEN N'有' ELSE N'' END AS HasSemi,
   CASE T0.LevelNo WHEN 1 THEN N'紧急' WHEN 2 THEN N'偏低' WHEN 3 THEN N'充足' ELSE N'不常用' END AS StockLevel, T0.OutMonths
@@ -253,7 +253,7 @@ WHERE T0.OnHand <> 0 OR T0.Committed <> 0 OR T0.UsedQty > 0
 ORDER BY T0.LevelNo, CASE WHEN T0.StockDays IS NULL THEN 1 ELSE 0 END, T0.StockDays, T0.ItemCode`,
     params: [P_WHS],
     columns: [
-      attr('ItemCode', '成品编码'), dim('ItemName', '成品名称'), attr('Uom', '单位'), num('OnHand', '现存'), num('Available', '可用'),
+      attr('ItemCode', '成品编码'), dim('ItemName', '成品名称'), attr('Spec', '规格'), attr('Uom', '单位'), num('OnHand', '现存'), num('Available', '可用'),
       num('MaxBuild', '齐套可加工'), num('TotalSupply', '合计可供'), num('MonthlyUse', '月均消耗'),
       num('StockDays', '库存够用天数', 'integer'), num('SupplyDays', '合计够用天数', 'integer'),
       dim('Bottleneck', '瓶颈料'), num('SharedBy', '瓶颈料被几个成品用', 'integer'), attr('HasSemi', '含半成品'),
@@ -282,7 +282,7 @@ ORDER BY T0.LevelNo, CASE WHEN T0.StockDays IS NULL THEN 1 ELSE 0 END, T0.StockD
   WHERE ${USED_WHERE}
   GROUP BY M.ItemCode
 ), Calc AS (
-  SELECT H.ItemCode, I.ItemName, I.InvntryUom AS Uom, H.FgCount, ISNULL(S.Available, 0) AS Available,
+  SELECT H.ItemCode, I.ItemName, NULLIF(LTRIM(RTRIM(I.Spec)), N'') AS Spec, I.InvntryUom AS Uom, H.FgCount, ISNULL(S.Available, 0) AS Available,
     ISNULL(S.OnOrder, 0) AS OnOrder, ISNULL(U.UsedQty, 0) / 12.0 AS MonthlyUse,
     CASE WHEN U.UsedQty > 0 THEN CASE WHEN ISNULL(S.Available, 0) <= 0 THEN 0 ELSE S.Available * 365.0 / U.UsedQty END END AS StockDays
   FROM Shared H
@@ -291,12 +291,12 @@ ORDER BY T0.LevelNo, CASE WHEN T0.StockDays IS NULL THEN 1 ELSE 0 END, T0.StockD
   LEFT JOIN Used U ON U.ItemCode = H.ItemCode
   WHERE I.InvntItem = 'Y'
 )
-SELECT C.ItemCode, C.ItemName, C.Uom, C.FgCount, C.Available, C.OnOrder, C.MonthlyUse, C.StockDays
+SELECT C.ItemCode, C.ItemName, C.Spec, C.Uom, C.FgCount, C.Available, C.OnOrder, C.MonthlyUse, C.StockDays
 FROM Calc C
 ORDER BY CASE WHEN C.StockDays IS NULL THEN 1 ELSE 0 END, C.StockDays, C.ItemCode`,
     params: [P_WHS],
     columns: [
-      attr('ItemCode', '子件编码'), dim('ItemName', '子件名称'), attr('Uom', '单位'), num('FgCount', '用它的成品数', 'integer'),
+      attr('ItemCode', '子件编码'), dim('ItemName', '子件名称'), attr('Spec', '规格'), attr('Uom', '单位'), num('FgCount', '用它的成品数', 'integer'),
       num('Available', '可用'), num('OnOrder', '在途/在产'), num('MonthlyUse', '月均消耗'), num('StockDays', '够用天数', 'integer'),
     ],
     caliberNote: `只列被 2 个及以上成品（物料组 ${FINISHED_GROUP}，不含已冻结）的 BOM 直接用到的子件。可用 = 现存 - 已承诺；月均消耗为该子件全部用途近 12 个月的净出库 ÷ 12，不含调拨。`,
@@ -321,7 +321,7 @@ ORDER BY CASE WHEN C.StockDays IS NULL THEN 1 ELSE 0 END, C.StockDays, C.ItemCod
   WHERE ${USED_WHERE}
   GROUP BY M.ItemCode
 )
-SELECT T0.ItemCode, T0.ItemName, T0.InvntryUom AS Uom, B.UnitQty, ISNULL(S.Available, 0) AS Available,
+SELECT T0.ItemCode, T0.ItemName, NULLIF(LTRIM(RTRIM(T0.Spec)), N'') AS Spec, T0.InvntryUom AS Uom, B.UnitQty, ISNULL(S.Available, 0) AS Available,
   ISNULL(U.UsedQty, 0) / 12.0 AS MonthlyUse
 FROM Bom B
 INNER JOIN OITM T0 ON T0.ItemCode = B.Father
@@ -331,7 +331,7 @@ WHERE ${isFinished('T0')}
 ORDER BY MonthlyUse DESC, T0.ItemCode`,
     params: [{ name: 'partCode', type: 'string', label: '子件编码', required: true }, P_WHS],
     columns: [
-      attr('ItemCode', '成品编码'), dim('ItemName', '成品名称'), attr('Uom', '单位'), num('UnitQty', '单位用量'),
+      attr('ItemCode', '成品编码'), dim('ItemName', '成品名称'), attr('Spec', '规格'), attr('Uom', '单位'), num('UnitQty', '单位用量'),
       num('Available', '成品可用'), num('MonthlyUse', '成品月均消耗'),
     ],
     caliberNote: `只列物料组 ${FINISHED_GROUP} 且未冻结的成品，按月均消耗从高到低。`,
@@ -402,14 +402,14 @@ ORDER BY CASE WHEN T1.ExpDate IS NULL THEN 1 ELSE 0 END, T1.ExpDate, T1.InDate`,
     label: 'BOM 齐套明细',
     description: '按 BOM 拆解看每个子件的库存、可用量和够做多少；填了计划数量再看需要多少、缺多少',
     sqlText: `${KIT_CTE}
-SELECT K.ItemCode, K.ItemName, K.Uom, K.KitStatus, K.UnitQty, K.NeedQty, K.Available, K.Shortage, K.OnOrder,
+SELECT K.ItemCode, K.ItemName, K.Spec, K.Uom, K.KitStatus, K.UnitQty, K.NeedQty, K.Available, K.Shortage, K.OnOrder,
   K.MaxBuild, K.OnHand, K.Committed,
   CASE WHEN EXISTS (SELECT 1 FROM OITT B WHERE B.Code = K.ItemCode) THEN N'有' ELSE N'' END AS HasBom
 FROM Kit K
 ORDER BY CASE WHEN K.MaxBuild IS NULL THEN 1 ELSE 0 END, K.MaxBuild, K.Seq`,
     params: [P_ITEM, P_QTY, P_WHS],
     columns: [
-      attr('ItemCode', '子件编码'), dim('ItemName', '子件名称'), attr('Uom', '单位'), dim('KitStatus', '状态'),
+      attr('ItemCode', '子件编码'), dim('ItemName', '子件名称'), attr('Spec', '规格'), attr('Uom', '单位'), dim('KitStatus', '状态'),
       num('UnitQty', '单位用量'), num('NeedQty', '需求量'), num('Available', '可用量'), num('Shortage', '缺口'),
       num('OnOrder', '在途/在产'), num('MaxBuild', '够做数量'), num('OnHand', '现存量'), num('Committed', '已承诺'),
       attr('HasBom', '下级 BOM'),
@@ -433,7 +433,7 @@ ORDER BY CASE WHEN K.MaxBuild IS NULL THEN 1 ELSE 0 END, K.MaxBuild, K.Seq`,
   FROM OWOR T0
   WHERE T0.Status = 'R' AND T0.Type <> 'D' AND T0.PlannedQty > T0.CmpltQty
 )
-SELECT S.ItemCode, I.ItemName, S.SourceType, S.DocNum, S.Supplier, S.OpenQty,
+SELECT S.ItemCode, I.ItemName, NULLIF(LTRIM(RTRIM(I.Spec)), N'') AS Spec, S.SourceType, S.DocNum, S.Supplier, S.OpenQty,
   CONVERT(char(10), S.DueDate, 120) AS DueDate,
   CASE WHEN S.DueDate < ${TODAY} THEN DATEDIFF(DAY, S.DueDate, ${TODAY}) ELSE 0 END AS OverdueDays
 FROM Supply S
@@ -443,7 +443,7 @@ WHERE ${whsIn('S.WhsCode')}
 ORDER BY S.ItemCode, S.DueDate`,
     params: [P_ITEM, P_WHS],
     columns: [
-      attr('ItemCode', '子件编码'), dim('ItemName', '子件名称'), dim('SourceType', '来源'), attr('DocNum', '单号'),
+      attr('ItemCode', '子件编码'), dim('ItemName', '子件名称'), attr('Spec', '规格'), dim('SourceType', '来源'), attr('DocNum', '单号'),
       dim('Supplier', '供应商'), num('OpenQty', '未交数量'), time('DueDate', '预计到货/完工'), num('OverdueDays', '已超期（天）', 'integer'),
     ],
     caliberNote: '采购订单取未清行（折算为库存单位），生产订单取已下达未完工数量；不含采购申请和计划状态的生产订单。',
@@ -451,8 +451,10 @@ ORDER BY S.ItemCode, S.DueDate`,
   },
 ].map((q) => ({ cacheSecs: 60, roles: [], enabled: true, ...q }));
 
+/** 名称下面用小字带出规格 */
+const ITEM_NAME = { column: 'ItemName', subColumn: 'Spec' };
 // 够做数量紧跟名称：明细区窄，放后面要横向滚动才看得到
-const KIT_COLS = ['ItemCode', 'ItemName', 'MaxBuild', 'Available', 'OnHand', 'UnitQty', 'Uom', 'HasBom'];
+const KIT_COLS = ['ItemCode', ITEM_NAME, 'MaxBuild', 'Available', 'OnHand', 'UnitQty', 'Uom', 'HasBom'];
 const KIT_TABLE = { queryKey: 'bom_kit_lines', type: 'table', encoding: { columns: KIT_COLS, barColumns: ['MaxBuild'] } };
 const nextLevel = (label) => ({ ...KIT_TABLE, label, bind: { itemCode: 'ItemCode' } });
 
@@ -469,10 +471,10 @@ const charts = [
   {
     chartKey: 'fg_overview', label: '成品', type: 'table', queryKey: 'fg_overview',
     encoding: {
-      columns: ['ItemCode', 'ItemName', 'StockLevel', 'Uom', 'OnHand', 'Available', 'MaxBuild', 'TotalSupply', 'MonthlyUse', 'StockDays', 'Bottleneck', 'SharedBy', 'HasSemi'],
+      columns: ['ItemCode', ITEM_NAME, 'StockLevel', 'Uom', 'OnHand', 'Available', 'MaxBuild', 'TotalSupply', 'MonthlyUse', 'StockDays', 'Bottleneck', 'SharedBy', 'HasSemi'],
       selectFilter: { filter: 'itemCode', column: 'ItemCode' },
       list: {
-        title: 'ItemName', subtitle: 'ItemCode', level: 'StockLevel',
+        title: 'ItemName', note: 'Spec', subtitle: 'ItemCode', level: 'StockLevel',
         metrics: [{ column: 'OnHand', label: '库存', unitColumn: 'Uom' }, { column: 'Available', label: '可用' }, { column: 'StockDays', label: '够用', unit: '天' }],
         tones: { 紧急: 'danger', 偏低: 'warning', 充足: 'success', 不常用: 'muted' },
         groups: [
@@ -499,7 +501,7 @@ const charts = [
     encoding: { value: 'MaxBuild', label: 'BottleneckText' }, size: { w: 3, h: 1 },
     drill: [{
       queryKey: 'bom_open_supply', label: '子件在途明细', type: 'table',
-      encoding: { columns: ['ItemCode', 'ItemName', 'SourceType', 'DocNum', 'Supplier', 'OpenQty', 'DueDate', 'OverdueDays'] },
+      encoding: { columns: ['ItemCode', ITEM_NAME, 'SourceType', 'DocNum', 'Supplier', 'OpenQty', 'DueDate', 'OverdueDays'] },
     }],
   },
   {
@@ -515,7 +517,7 @@ const charts = [
     encoding: { value: 'MaxBuild', label: 'BuildText' }, size: { w: 3, h: 1 },
     drill: [{
       queryKey: 'bom_multi_lines', label: '各层用料', type: 'table',
-      encoding: { columns: ['ItemCode', 'ItemName', 'Note', 'MaxBuild', 'Available', 'NeedQty', 'MakeQty', 'UnitQty', 'Uom', 'Kind', 'Lvl'], barColumns: ['MaxBuild'] },
+      encoding: { columns: ['ItemCode', ITEM_NAME, 'Note', 'MaxBuild', 'Available', 'NeedQty', 'MakeQty', 'UnitQty', 'Uom', 'Kind', 'Lvl'], barColumns: ['MaxBuild'] },
     }],
   },
   {
@@ -525,10 +527,10 @@ const charts = [
   {
     chartKey: 'fg_shared_parts', label: '共用子件', subtitle: '被 2 个以上成品使用的料，快用完的排最前；点一行看哪些成品在用',
     type: 'table', queryKey: 'fg_shared_parts',
-    encoding: { columns: ['ItemCode', 'ItemName', 'Uom', 'FgCount', 'Available', 'OnOrder', 'MonthlyUse', 'StockDays'], searchable: true },
+    encoding: { columns: ['ItemCode', ITEM_NAME, 'Uom', 'FgCount', 'Available', 'OnOrder', 'MonthlyUse', 'StockDays'], searchable: true },
     drill: [{
       queryKey: 'fg_using_part', label: '用到它的成品', type: 'table', bind: { partCode: 'ItemCode' },
-      encoding: { columns: ['ItemCode', 'ItemName', 'Uom', 'UnitQty', 'Available', 'MonthlyUse'] },
+      encoding: { columns: ['ItemCode', ITEM_NAME, 'Uom', 'UnitQty', 'Available', 'MonthlyUse'] },
     }], size: { w: 12, h: 4 },
   },
 ];

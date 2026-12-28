@@ -147,11 +147,11 @@ function sankeyProblem(enc, type) {
 
 const LIST_TONES = new Set(['danger', 'warning', 'success', 'muted']);
 
-/** 表格的列表样式 { title, subtitle?, metrics?, level?, tones?, groups? }（与前端 utils/bi.ts 的 BiListDef 一致） */
+/** 表格的列表样式 { title, note?, subtitle?, metrics?, level?, tones?, groups? }（与前端 utils/bi.ts 的 BiListDef 一致） */
 function normalizeList(input, where) {
   if (!isPlainObject(input)) return fail(`${where} encoding.list 须为对象`);
   const out = {};
-  for (const f of ['title', 'subtitle', 'level']) {
+  for (const f of ['title', 'note', 'subtitle', 'level']) {
     const c = column(input[f], where, `list.${f}`);
     if (!c.ok) return c;
     if (c.value) out[f] = c.value;
@@ -217,6 +217,10 @@ function normalizeEncoding(input, type, where) {
         const lc = column(c0.labelColumn, where, 'columns.labelColumn');
         if (!lc.ok) return lc;
         if (lc.value) item.labelColumn = lc.value;
+        // 本列下面用小字显示的另一列（如名称下的规格）
+        const sc = column(c0.subColumn, where, 'columns.subColumn');
+        if (!sc.ok) return sc;
+        if (sc.value) item.subColumn = sc.value;
         if (c0.unit) item.unit = str(c0.unit, 16);
         if (c0.scale != null && c0.scale !== '') {
           const n = Number(c0.scale);
@@ -471,8 +475,8 @@ function encodingColumns(enc) {
   for (const v of enc.sumColumns || []) cols.push(v);
   if (enc.selectFilter) cols.push(enc.selectFilter.column);
   if (enc.splitTotals) cols.push(enc.splitTotals.column, ...(enc.splitTotals.ratios || []).flatMap((r) => [r.column, r.top, r.bottom]));
-  if (enc.list) cols.push(...[enc.list.title, enc.list.subtitle, enc.list.level, ...(enc.list.metrics || []).flatMap((m) => [m.column, m.unitColumn])].filter(Boolean));
-  for (const c of enc.columns || []) cols.push(c.column, ...(c.labelColumn ? [c.labelColumn] : []));
+  if (enc.list) cols.push(...[enc.list.title, enc.list.note, enc.list.subtitle, enc.list.level, ...(enc.list.metrics || []).flatMap((m) => [m.column, m.unitColumn])].filter(Boolean));
+  for (const c of enc.columns || []) cols.push(c.column, ...[c.labelColumn, c.subColumn].filter(Boolean));
   return cols;
 }
 

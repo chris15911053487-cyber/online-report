@@ -196,7 +196,7 @@ const queries = [
 ), T AS (
   SELECT E.ItemCode, ${TOTALS}, ${UNITS} FROM Ev E GROUP BY E.ItemCode
 )
-SELECT T.ItemCode, ISNULL(I.ItemName, N'服务 / 费用类') AS ItemName, G.ItmsGrpNam AS GroupName, I.InvntryUom AS Uom,
+SELECT T.ItemCode, ISNULL(I.ItemName, N'服务 / 费用类') AS ItemName, NULLIF(LTRIM(RTRIM(I.Spec)), N'') AS Spec, G.ItmsGrpNam AS GroupName, I.InvntryUom AS Uom,
   ${trendSql} AS Trend,
   T.Qty, T.Rev, T.Cost, T.Margin, T.MarginPct, T.UnitPrice, T.UnitCost, T.AccRev, T.NoCost,
   ${MONTHS.map((k) => `P.M${k}`).join(', ')},
@@ -207,7 +207,7 @@ LEFT JOIN OITB G ON G.ItmsGrpCod = I.ItmsGrpCod
 ORDER BY T.Margin DESC, T.ItemCode`,
     params: [P_END, P_MONTHS, P_METRIC],
     columns: [
-      attr('ItemCode', '物料编码'), dim('ItemName', '物料名称'), dim('GroupName', '物料组'), attr('Uom', '单位'), attr('Trend', '走势'),
+      attr('ItemCode', '物料编码'), dim('ItemName', '物料名称'), attr('Spec', '规格'), dim('GroupName', '物料组'), attr('Uom', '单位'), attr('Trend', '走势'),
       ...MEASURES, ...UNIT_COLS, ...EXTRA,
       ...MONTHS.map((k) => num(`M${k}`, `第 ${k} 个月`)), ...MONTHS.map((k) => attr(`L${k}`, `第 ${k} 个月是哪月`)),
     ],
@@ -283,7 +283,7 @@ const allCharts = [
     chartKey: 'margin_items', label: '单品毛利', subtitle: '点一行看这个物料的逐月明细和库存审计；月份列和走势显示上方选的指标', type: 'table', queryKey: 'margin_items',
     encoding: {
       columns: [
-        'ItemCode', 'ItemName', { column: 'Trend', format: 'spark' }, 'Rev', 'Cost', 'Margin', 'MarginPct', 'Qty', 'UnitPrice', 'UnitCost',
+        'ItemCode', { column: 'ItemName', subColumn: 'Spec' }, { column: 'Trend', format: 'spark' }, 'Rev', 'Cost', 'Margin', 'MarginPct', 'Qty', 'UnitPrice', 'UnitCost',
         ...MONTHS.map((k) => ({ column: `M${k}`, labelColumn: `L${k}` })), 'NoCost',
       ],
       searchable: true, selectFilter: { filter: 'itemCode', column: 'ItemCode', tab: ONE },

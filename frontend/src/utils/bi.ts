@@ -24,6 +24,9 @@ export interface BiColumnDef {
   label?: string
   /** 表头取自数据：第一行这一列的值（如动态月份）；为空时不显示本列 */
   labelColumn?: string
+  /** 表格：本列下面用小字显示的另一列（如名称下的规格）；复制、导出时单独成一列 */
+  subColumn?: string
+  subLabel?: string
   format?: BiColumnFormat
   /** 表格：单位写在表头（如「收入（万元）」），百分比列不显示 */
   unit?: string
@@ -99,6 +102,8 @@ export interface BiSplitTotals {
 export type BiListTone = 'danger' | 'warning' | 'success' | 'muted'
 export interface BiListDef {
   title: string
+  /** 标题下面的小字（如规格） */
+  note?: string
   subtitle?: string
   /** 每条下面的关键数；unit 固定单位、unitColumn 单位取自某列 */
   metrics?: { column: string; label?: string; unit?: string; unitColumn?: string }[]
@@ -374,6 +379,10 @@ export function withColumnSemantics(enc: BiEncoding, semantics?: BiColumnSemanti
     const scale = c.scale || (measure ? sem.scale : undefined)
     if (label) def.label = label
     if (c.labelColumn) def.labelColumn = c.labelColumn
+    if (c.subColumn) {
+      def.subColumn = c.subColumn
+      def.subLabel = byName.get(c.subColumn)?.label || c.subColumn
+    }
     if (format) def.format = format
     if (unit) def.unit = unit
     if (scale && scale !== 1) def.scale = scale

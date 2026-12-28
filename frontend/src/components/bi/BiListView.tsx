@@ -1,5 +1,5 @@
 /**
- * 表格的「列表」样式（encoding.list）：每行一条 = 标题 + 副标题 + 几个关键数 + 等级标记，用作看板左侧的选择列表。
+ * 表格的「列表」样式（encoding.list）：每行一条 = 标题（下面可带一行小字，如规格）+ 副标题 + 几个关键数 + 等级标记，用作看板左侧的选择列表。
  * 上方分类页签按等级列分组（默认停在第一个有数据的分类）+ 单个等级筛选（再点一次取消）+ 搜索框；搜索时在全部行里找，不受筛选限制。
  * 每列可再筛选（表头点列名；窄了没有表头，改为一排按钮），与分类 / 搜索叠加。
  * 够宽时一条一行（带表头），窄了改成多行。
@@ -68,7 +68,8 @@ export default function BiListView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [needsPick, firstKey])
   const title = current ? text(current[list.title]) : ''
-  const subtitle = current && list.subtitle ? text(current[list.subtitle]) : ''
+  const noteOf = (r: BiRow) => (list.note ? text(r[list.note]) : '')
+  const subtitle = current ? [list.subtitle && text(current[list.subtitle]), noteOf(current)].filter(Boolean).join(' · ') : ''
   useEffect(() => {
     selection?.onInfo?.(title || subtitle ? { title, subtitle } : null)
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -167,6 +168,7 @@ export default function BiListView({
           const level = levelOf(r)
           const tone = list.tones?.[level] ?? 'muted'
           const name = text(r[list.title]) || key
+          const note = noteOf(r) && <span className="block truncate text-[11px] leading-4 font-normal text-subtle" title={noteOf(r)}>{noteOf(r)}</span>
           const tag = level && <span className={`shrink-0 justify-self-start px-1.5 py-0.5 rounded text-[10.5px] whitespace-nowrap ${TAG[tone]}`}>{level}</span>
           return (
             <li key={key || i}>
@@ -181,7 +183,10 @@ export default function BiListView({
                 {oneLine ? (
                   <>
                     {list.level && (tag || <span />)}
-                    <span className="line-clamp-2 break-words text-[13px] leading-snug font-medium text-fg" title={name}>{name}</span>
+                    <span className="min-w-0">
+                      <span className="line-clamp-2 break-words text-[13px] leading-snug font-medium text-fg" title={name}>{name}</span>
+                      {note}
+                    </span>
                     {list.subtitle && <span className="truncate text-[11.5px] text-subtle" title={text(r[list.subtitle])}>{text(r[list.subtitle])}</span>}
                     {metrics.map((m) => (
                       <span key={m.column} className="text-right text-[12px] text-muted whitespace-nowrap truncate" title={`${m.label} ${m.value(r)} ${m.unit(r)}`.trim()}>
@@ -196,6 +201,7 @@ export default function BiListView({
                       <span className="flex-1 min-w-0 line-clamp-2 break-words text-[13px] leading-snug font-medium text-fg" title={name}>{name}</span>
                       {tag}
                     </span>
+                    {note}
                     {list.subtitle && <span className="block mt-0.5 text-[11.5px] text-subtle truncate">{text(r[list.subtitle])}</span>}
                     {metrics.length > 0 && (
                       <span className="flex flex-wrap gap-x-3 mt-1 text-[12px] text-muted">

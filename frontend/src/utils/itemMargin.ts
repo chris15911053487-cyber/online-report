@@ -32,6 +32,8 @@ export interface Agg {
 export interface MarginItem {
   code: string
   name: string
+  /** 规格；没填为空 */
+  spec: string
   group: string
   uom: string
   tot: Agg
@@ -47,7 +49,7 @@ export interface MarginData {
 }
 export interface MarginResponse {
   months: string[]
-  items: { code: string; name: string; group: string; uom: string; cells: number[][] }[]
+  items: { code: string; name: string; spec?: string; group: string; uom: string; cells: number[][] }[]
 }
 
 export const zeroAgg = (): Agg => ({ qty: 0, rev: 0, cost: 0, accRev: 0, noCost: 0, noPrice: 0, soldQty: 0, soldRev: 0, soldCost: 0 })
@@ -64,7 +66,7 @@ export function buildMargin(res: MarginResponse): MarginData {
   const n = res.months.length
   const all = { tot: zeroAgg(), m: Array.from({ length: n }, (): Agg | null => null) }
   const items = res.items.map((it) => {
-    const out: MarginItem = { code: it.code, name: it.name, group: it.group, uom: it.uom, tot: zeroAgg(), m: Array.from({ length: n }, () => null) }
+    const out: MarginItem = { code: it.code, name: it.name, spec: it.spec || '', group: it.group, uom: it.uom, tot: zeroAgg(), m: Array.from({ length: n }, () => null) }
     for (const [idx, qty, rev, cost, accRev, noCost, noPrice, soldQty, soldRev, soldCost] of it.cells) {
       if (idx < 0 || idx >= n) continue
       const x = { qty, rev, cost, accRev, noCost, noPrice, soldQty, soldRev, soldCost }

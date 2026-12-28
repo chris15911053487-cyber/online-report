@@ -8,7 +8,7 @@ function rowsOf(edges, stock = {}, noStock = []) {
   const fathers = new Set(edges.map((e) => e[0]));
   const lvl = (code, seen = []) => (seen.includes(code) ? 0 : Math.max(0, ...edges.filter((e) => e[1] === code).map((e) => lvl(e[0], [...seen, code]) + 1)));
   return edges.map(([Father, ItemCode, UnitQty]) => ({
-    Father, ItemCode, UnitQty, ItemName: `${ItemCode}名`, Uom: '个', InvntItem: noStock.includes(ItemCode) ? 'N' : 'Y',
+    Father, ItemCode, UnitQty, ItemName: `${ItemCode}名`, Spec: ItemCode === 'C' ? '5kg' : null, Uom: '个', InvntItem: noStock.includes(ItemCode) ? 'N' : 'Y',
     Available: stock[ItemCode] ?? 0, HasBom: fathers.has(ItemCode) ? 1 : 0, Lvl: lvl(ItemCode),
   }));
 }
@@ -26,6 +26,7 @@ test('半成品先用现有的，不够再拆到原料', () => {
     ['C', 50, 100, null, '瓶颈'], ['D', 105, 135, null, ''], ['B', null, 50, 45, '要现做'],
   ]);
   assert.deepEqual(Object.keys(lines[0]), Object.keys(LINE_COLUMNS));
+  assert.deepEqual(lines.map((l) => l.Spec), ['5kg', null, null]);
 });
 
 test('同一种料在几层都用到：需求合并，只扣一次库存', () => {

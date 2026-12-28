@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { applyColumnFilters, filterRows, isColumnFilterOn, listFilters, sortRows, splitTotalRows, sumColumns, summableColumns, toggleSort, toTsv } from './biTable'
+import { applyColumnFilters, expandSubColumns, filterRows, isColumnFilterOn, listFilters, sortRows, splitTotalRows, sumColumns, summableColumns, toggleSort, toTsv } from './biTable'
 
 const rows = [
   { No: 'A-10', Name: '客户乙', Amt: '1200.5', Rate: 0.1, Code: '007' },
@@ -38,6 +38,17 @@ describe('filterRows', () => {
     expect(filterRows(rows, cols, '1,200.50', {}).map((r) => r.No)).toEqual(['A-10']) // 金额按千分位显示
     expect(filterRows(rows, cols, 'a-', { Name: '乙' }).map((r) => r.No)).toEqual(['A-10'])
     expect(filterRows(rows, cols, '', { Name: '  ' })).toBe(rows)
+  })
+})
+
+describe('名称下的小字列（规格）', () => {
+  const cs = [{ column: 'Name', subColumn: 'Spec', subLabel: '规格' }]
+  const rs = [{ Name: '胶水', Spec: '20g/支' }, { Name: '胶带', Spec: null }]
+  it('搜索和按列筛选都认；复制时单独一列', () => {
+    expect(filterRows(rs, cs, '20G', {})).toEqual([rs[0]])
+    expect(filterRows(rs, cs, '', { Name: '20g' })).toEqual([rs[0]])
+    expect(toTsv(expandSubColumns(cs), rs, (c) => ('label' in c && c.label) || c.column)).toBe('Name\t规格\n胶水\t20g/支\n胶带\t')
+    expect(expandSubColumns([...cs, { column: 'Spec' }])).toHaveLength(2)
   })
 })
 

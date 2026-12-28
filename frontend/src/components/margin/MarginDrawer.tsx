@@ -157,8 +157,9 @@ export default function MarginDrawer({ item, data, cond, picked, onToggle, onClo
         className={cn('absolute inset-y-0 right-0 w-full lg:w-[min(1140px,92vw)] bg-surface lg:border-l border-line shadow-2xl flex flex-col safe-bottom focus:outline-none', !frame && 'bi-drawer-in')}
       >
         <header className="flex items-center gap-2 px-4 py-3 border-b border-line">
-          <h2 className="flex-1 min-w-0 truncate font-display font-semibold text-fg" title={`${item.code} ${item.name}`}>
+          <h2 className="flex-1 min-w-0 truncate font-display font-semibold text-fg" title={[item.code, item.name, item.spec].filter(Boolean).join(' ')}>
             {item.code} {item.name}
+            {item.spec && <span className="block truncate font-sans text-xs font-normal text-muted">{item.spec}</span>}
           </h2>
           {item.group && <span className="hidden sm:inline"><Badge>{item.group}</Badge></span>}
           <Button variant="secondary" size="sm" onClick={() => onToggle(item.code)}>{picked ? '从对比图去掉' : '加入对比图'}</Button>
