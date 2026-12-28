@@ -237,6 +237,17 @@ FROM Ev E ORDER BY E.DocDate DESC, E.DocNum DESC`,
     caliberNote: `${MARGIN_NOTE} 退货的数量为负；只退钱不退货的贷项数量为 0。`, sampleQuestions: ['Y01-002 卖给哪些客户，单价各是多少？'],
   },
   {
+    queryKey: 'item_info', label: '物料信息', description: '某个物料的名称、规格、单位、物料组',
+    sqlText: `SELECT I.ItemCode, I.ItemName, NULLIF(LTRIM(RTRIM(I.Spec)), N'') AS Spec, I.InvntryUom AS Uom, G.ItmsGrpNam AS GroupName
+FROM OITM I LEFT JOIN OITB G ON G.ItmsGrpCod = I.ItmsGrpCod
+WHERE I.ItemCode = @itemCode
+UNION ALL
+SELECT ${NO_ITEM}, N'服务 / 费用类', NULL, NULL, NULL WHERE @itemCode = ${NO_ITEM}`,
+    params: [P_ITEM],
+    columns: [attr('ItemCode', '物料编码'), dim('ItemName', '物料名称'), attr('Spec', '规格'), attr('Uom', '单位'), dim('GroupName', '物料组')],
+    caliberNote: '取 SAP 物料主数据；单位为库存单位。', sampleQuestions: ['Y01-002 是什么物料，什么规格？'],
+  },
+  {
     queryKey: 'item_cost_now', label: '物料加权价', description: '某个物料截止月底的加权价、结存数量和金额、最近入库价',
     sqlText: flowSql, params: [P_ITEM, P_END],
     columns: [
@@ -294,6 +305,10 @@ const allCharts = [
 /** 两列单价画背景条，同一把尺子 */
 const UNIT_BARS = { barColumns: ['UnitPrice', 'UnitCost'], barShared: true, barStyle: 'cell' };
 const oneCharts = [
+  {
+    chartKey: 'item_info', label: '物料信息', type: 'table', queryKey: 'item_info',
+    encoding: { columns: ['ItemCode', 'Spec', 'Uom', 'GroupName'], record: { title: 'ItemName' } }, size: { w: 12, h: 1 },
+  },
   kpi('item_kpi_margin', '毛利', 'item_margin_summary', 'Margin', 'RevText'),
   kpi('item_kpi_price', '单位售价', 'item_margin_summary', 'UnitPrice'),
   kpi('item_kpi_cost', '单位成本（已售）', 'item_margin_summary', 'UnitCost', 'CostText'),

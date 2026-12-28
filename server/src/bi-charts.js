@@ -302,6 +302,13 @@ function normalizeEncoding(input, type, where) {
   }
   // 表格：搜索框；点一行把该行某列的值写进看板筛选（选中联动其它卡片）
   if (e.searchable && type === 'table') out.searchable = true;
+  // 单条信息样式：只显示第一行，title 列作标题，columns 排成「列名 值」
+  if (e.record != null && type === 'table') {
+    const c = column(e.record?.title, where, 'record.title');
+    if (!c.ok) return c;
+    if (!c.value) return fail(`${where} encoding.record 须设置 title`);
+    out.record = { title: c.value };
+  }
   if (e.list != null && type === 'table') {
     const l = normalizeList(e.list, where);
     if (!l.ok) return l;
@@ -475,6 +482,7 @@ function encodingColumns(enc) {
   for (const v of enc.sumColumns || []) cols.push(v);
   if (enc.selectFilter) cols.push(enc.selectFilter.column);
   if (enc.splitTotals) cols.push(enc.splitTotals.column, ...(enc.splitTotals.ratios || []).flatMap((r) => [r.column, r.top, r.bottom]));
+  if (enc.record) cols.push(enc.record.title);
   if (enc.list) cols.push(...[enc.list.title, enc.list.note, enc.list.subtitle, enc.list.level, ...(enc.list.metrics || []).flatMap((m) => [m.column, m.unitColumn])].filter(Boolean));
   for (const c of enc.columns || []) cols.push(c.column, ...[c.labelColumn, c.subColumn].filter(Boolean));
   return cols;

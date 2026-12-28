@@ -182,6 +182,10 @@ export default function BiCardView({ card, filters, queries, filterText, onPick,
     )
   }
 
+  if (view.type === 'table' && encoding.record && atRoot && !fullscreen) {
+    return <RecordCard title={title} titleColumn={encoding.record.title} columns={encoding.columns ?? []} row={rows[0]} loading={loading} error={error} onRetry={refresh} />
+  }
+
   return (
     <section
       className={
@@ -313,6 +317,40 @@ export default function BiCardView({ card, filters, queries, filterText, onPick,
 
       {card.type === 'kpi' && data?.asOf && (
         <p className="text-[10.5px] text-subtle mt-1.5" title={data.cached ? '来自缓存' : '刚刚查询'}>数据截至 {hhmm(data.asOf)}</p>
+      )}
+    </section>
+  )
+}
+
+/** 单条信息（encoding.record）：标题 + 一排「列名 值」；没填的值显示 —，看得出是没填而不是漏了 */
+function RecordCard({ title, titleColumn, columns, row, loading, error, onRetry }: { title: string; titleColumn: string; columns: BiColumnDef[]; row?: BiRow; loading: boolean; error?: string; onRetry: () => void }) {
+  const text = (c: BiColumnDef) => {
+    const v = row?.[c.column]
+    return v == null || v === '' ? '—' : c.format || c.scale ? formatValue(v, cellFormat(c)) : String(v)
+  }
+  return (
+    <section className={`bg-surface rounded-2xl border border-line shadow-sm px-4 py-3 min-w-0 ${loading && row ? 'opacity-60' : ''}`} aria-label={title}>
+      {error ? (
+        <p className="text-[12px] text-danger">
+          {error}
+          <button type="button" onClick={onRetry} className="ml-2 underline">重试</button>
+        </p>
+      ) : row ? (
+        <>
+          <h3 className="font-display text-[16px] font-semibold leading-snug text-fg break-words">{String(row[titleColumn] ?? '') || '—'}</h3>
+          <dl className="flex flex-wrap gap-x-6 gap-y-1 mt-1 text-[12.5px]">
+            {columns.map((c) => (
+              <div key={c.column} className="flex gap-1.5 min-w-0">
+                <dt className="shrink-0 text-subtle">{c.label || c.column}</dt>
+                <dd className="min-w-0 break-words text-fg-2">{text(c)}</dd>
+              </div>
+            ))}
+          </dl>
+        </>
+      ) : loading ? (
+        <div className="h-11 rounded-lg animate-pulse bg-surface-2" />
+      ) : (
+        <p className="text-[12.5px] text-subtle">{title}：没有找到，请核对编码</p>
       )}
     </section>
   )

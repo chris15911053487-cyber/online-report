@@ -84,6 +84,8 @@ export interface BiEncoding {
   selectFilter?: { filter: string; column: string; /** 选中后切到这个页签 */ tab?: string }
   /** 表格：按「列表」样式画（一行一条）；同时设了 selectFilter 时看板自动左右分栏：左边列表、右边其它卡片 */
   list?: BiListDef
+  /** 表格：单条信息样式，只显示第一行；title 列作标题，columns 排成「列名 值」 */
+  record?: { title: string }
   /** 合计：legend 写在图例上（每个系列一个合计）、header 显示在标题下方（饼图画在环中间）、row 表格底部合计行；不写 = 不显示。按全部行合计（不受 topN 截断） */
   sumMode?: BiSumMode
   /** 参与合计的数值列；不写 = 默认（图表：左轴非百分比的数值列；表格：可合计的度量列） */
