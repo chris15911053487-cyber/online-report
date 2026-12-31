@@ -4,7 +4,7 @@ import { Loader2, X } from 'lucide-react'
 import { Badge, Button, IconButton, Notice, Tabs } from '../../ui'
 import { cn } from '../../ui/classes'
 import { apiFetch } from '../../utils/api'
-import { barMax, barWidth, docMetric, docSplit, docSum, formatMetric, isPct, isUnit, metricValue, METRICS, SLOT_TOKENS, zeroAgg, type Agg, type DocAmount, type MarginData, type MarginItem, type Metric } from '../../utils/itemMargin'
+import { barMax, barWidth, docMetric, docSplit, docSum, formatMetric, isPct, isUnit, itemSeries, itemTotal, metricValue, METRICS, SLOT_TOKENS, zeroAgg, type DocAmount, type MarginData, type MarginItem, type Metric } from '../../utils/itemMargin'
 import MarginLines from './MarginLines'
 import SimpleTable, { type SimpleCol } from './SimpleTable'
 import StockAudit from './StockAudit'
@@ -52,9 +52,9 @@ const H = ({ children }: { children: React.ReactNode }) => <h3 className="font-s
 /** 背景条颜色与抽屉里的折线一致：售价同「收入」，成本同「成本」 */
 const PRICE_TOKEN = SLOT_TOKENS[0]
 const COST_TOKEN = SLOT_TOKENS[1]
-const UNIT_TOKEN: Partial<Record<Metric, string>> = { 单位售价: PRICE_TOKEN, 单位成本: COST_TOKEN }
+const UNIT_TOKEN: Partial<Record<Metric, string>> = { 单位售价: PRICE_TOKEN, 单位成本: COST_TOKEN, 月底加权价: SLOT_TOKENS[2] }
 
-const lineOf = (item: MarginItem, m: Metric, name: string, slot: number) => ({ name, label: name, slot, vals: item.m.map((x) => metricValue(x, m)) })
+const lineOf = (item: MarginItem, m: Metric, name: string, slot: number) => ({ name, label: name, slot, vals: itemSeries(item, m) })
 
 /** 负数标红 */
 const redNeg = (v: number | null, m: Metric): ReactNode => (v != null && v < 0 ? <span className="text-danger">{formatMetric(v, m)}</span> : formatMetric(v, m))
@@ -62,31 +62,51 @@ const redNeg = (v: number | null, m: Metric): ReactNode => (v != null && v < 0 ?
 function MonthTab({ item, data }: { item: MarginItem; data: MarginData }) {
   const amount = useMemo(() => [lineOf(item, '收入', '收入', 0), lineOf(item, '成本', '成本', 1)], [item])
   const pct = useMemo(() => [lineOf(item, '毛利率 %', '毛利率', 0)], [item])
-  const rows: { label: string; metric?: Metric; get: (o: Agg | null) => ReactNode }[] = useMemo(() => {
-    const of = (m: Metric) => ({ label: m as string, metric: m, get: (o: Agg | null) => redNeg(metricValue(o, m), m) })
-    const order: Metric[] = ['数量', '收入', '成本', ...METRICS.filter((m) => !['数量', '收入', '成本'].includes(m))]
-    const list: { label: string; metric?: Metric; get: (o: Agg | null) => ReactNode }[] = order.map(of)
-    list.splice(2, 0, { label: '其中未开票收入', get: (o) => redNeg(o ? o.accRev : null, '收入') })
-    return list
-  }, [])
-  const max = barMax([item.tot, ...item.m].flatMap((o) => [metricValue(o, '单位售价'), metricValue(o, '单位成本')]))
-  const bar = (r: (typeof rows)[number], o: Agg | null) => {
-    const token = r.metric && UNIT_TOKEN[r.metric]
-    return token && r.metric ? { pct: barWidth(metricValue(o, r.metric), max), token } : null
+  const avg = useMemo(() => [lineOf(item, '月底加权价', '月底加权价', 2)], [item])
+  // i = 第几个月，-1 = 合计
+  const rows: { label: string; metric: Metric; get: (i: number) => number | null }[] = useMemo(() => {
+    const of = (m: Metric) => ({ label: m as string, metric: m, get: (i: number) => (i < 0 ? itemTotal(item, m) : itemSeries(item, m)[i]) })
+    const stock = item.stock
+      ? [
+          { label: '月底结存数量', metric: '数量' as Metric, get: (i: number) => item.stock?.qty.at(i) ?? null },
+          { label: '月底结存金额', metric: '收入' as Metric, get: (i: number) => item.stock?.amt.at(i) ?? null },
+          of('月底加权价'),
+        ]
+      : []
+    if (!item.sold) return stock
+    const order: Metric[] = ['数量', '收入', '成本', ...METRICS.filter((m) => !['数量', '收入', '成本', '月底加权价'].includes(m))]
+    const list = order.map(of)
+    list.splice(2, 0, { label: '其中未开票收入', metric: '收入', get: (i) => (i < 0 ? item.tot : item.m[i])?.accRev ?? null })
+    return [...list, ...stock]
+  }, [item])
+  const max = barMax(rows.filter((r) => UNIT_TOKEN[r.metric]).flatMap((r) => [r.get(-1), ...item.m.map((_, i) => r.get(i))]))
+  const bar = (r: (typeof rows)[number], i: number) => {
+    const token = UNIT_TOKEN[r.metric]
+    return token ? { pct: barWidth(r.get(i), max), token } : null
   }
   const cols: SimpleCol<(typeof rows)[number]>[] = [
     { key: 'k', label: item.uom ? `指标（数量单位：${item.uom}）` : '指标', render: (r) => r.label },
-    ...data.months.map((m, i) => ({ key: m, label: m, num: true, render: (r: (typeof rows)[number]) => r.get(item.m[i]), bar: (r: (typeof rows)[number]) => bar(r, item.m[i]) })),
-    { key: 'tot', label: '合计', num: true, render: (r) => <b>{r.get(item.tot)}</b>, bar: (r) => bar(r, item.tot) },
+    ...data.months.map((m, i) => ({ key: m, label: m, num: true, render: (r: (typeof rows)[number]) => redNeg(r.get(i), r.metric), bar: (r: (typeof rows)[number]) => bar(r, i) })),
+    { key: 'tot', label: item.sold ? '合计 / 期末' : '期末', num: true, render: (r) => <b>{redNeg(r.get(-1), r.metric)}</b>, bar: (r) => bar(r, -1) },
   ]
   return (
     <>
-      <H>收入和成本</H>
-      <MarginLines months={data.months} metric="金额" series={amount} height={200} />
-      <H>毛利率</H>
-      <MarginLines months={data.months} metric="毛利率 %" series={pct} height={180} />
+      {item.sold && (
+        <>
+          <H>收入和成本</H>
+          <MarginLines months={data.months} metric="金额" series={amount} height={200} />
+          <H>毛利率</H>
+          <MarginLines months={data.months} metric="毛利率 %" series={pct} height={180} />
+        </>
+      )}
+      {item.stock && (
+        <>
+          <H>月底加权价</H>
+          <MarginLines months={data.months} metric="月底加权价" series={avg} height={180} />
+        </>
+      )}
       <H>逐月明细</H>
-      <p className="text-xs text-muted">数量、收入、成本、毛利已扣掉退货；单位售价、单位成本只算卖出的，不含退货。</p>
+      <p className="text-xs text-muted">{item.sold ? '数量、收入、成本、毛利已扣掉退货；单位售价、单位成本只算卖出的，不含退货。' : '这段时间没有符合条件的销售。'}{item.stock && '月底加权价 = 结存金额 ÷ 结存数量，全部仓库合并，不含调拨。'}</p>
       <SimpleTable cols={cols} rows={rows} empty="没有数据" />
     </>
   )
@@ -133,7 +153,7 @@ function DocsTab({ item, cond }: { item: MarginItem; cond: MarginCond }) {
 }
 
 export default function MarginDrawer({ item, data, cond, picked, onToggle, onClose, frame }: Props) {
-  const [tab, setTab] = useState<Tab>('month')
+  const [tab, setTab] = useState<Tab>(item.sold ? 'month' : 'audit')
   const ref = useRef<HTMLElement>(null)
   useEffect(() => {
     ref.current?.focus()
@@ -168,7 +188,7 @@ export default function MarginDrawer({ item, data, cond, picked, onToggle, onClo
           <IconButton label="关闭" onClick={onClose}><X className="w-4 h-4" /></IconButton>
         </header>
         <div className="px-4 pt-2">
-          <Tabs<Tab> value={tab} onChange={setTab} options={[{ value: 'month', label: '逐月明细' }, { value: 'docs', label: '看单据行' }, { value: 'audit', label: '库存审计' }]} />
+          <Tabs<Tab> value={tab} onChange={setTab} options={[{ value: 'month', label: '逐月明细' }, ...(item.sold ? [{ value: 'docs' as const, label: '看单据行' }] : []), { value: 'audit', label: '库存审计' }]} />
         </div>
         <div className="flex-1 min-h-0 overflow-y-auto p-4 flex flex-col gap-2.5 [&>*]:shrink-0">
           {tab === 'month' && <MonthTab item={item} data={data} />}

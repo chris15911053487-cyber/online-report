@@ -9,7 +9,7 @@ import { useIsPc } from '../../hooks/useMediaQuery'
 import { Button, Checkbox } from '../../ui'
 import { cn } from '../../ui/classes'
 import { postDownload } from '../../utils/download'
-import { changeOf, FIXED_SPARKS, formatMetric, isPct, isUnit, metricValue, sumAggs, SUM_METRICS, warnText, zeroAgg, type MarginData, type MarginItem, type Metric } from '../../utils/itemMargin'
+import { changeOf, FIXED_SPARKS, formatMetric, isPct, isUnit, itemSeries, itemTotal, itemWarn, avgPrice, stockTotal, sumAggs, SUM_METRICS, zeroAgg, type MarginData, type MarginItem, type Metric } from '../../utils/itemMargin'
 import { MarginSpark, SparkTip } from './MarginSpark'
 
 interface Col {
@@ -24,6 +24,15 @@ interface Col {
 }
 
 const SPEC_COL: Col = { key: 'spec', label: '规格', kind: 'text', metric: '', value: (it) => it.spec }
+
+const STOCK_TIP = '截止月底，全部仓库合并，不含调拨'
+const STOCK_COLS: Col[] = [
+  { key: 'st-qty', group: '期末结存', label: '数量', kind: 'num', metric: '数量', value: (it) => it.stock?.qty.at(-1) ?? null, tip: STOCK_TIP },
+  { key: 'st-amt', group: '期末结存', label: '金额', kind: 'num', metric: '收入', value: (it) => it.stock?.amt.at(-1) ?? null, tip: STOCK_TIP },
+  { key: 'st-avg', group: '期末结存', label: '加权价', kind: 'num', metric: '月底加权价', value: (it) => avgPrice(it, -1), tip: '结存金额 ÷ 结存数量；结存为 0 时没有，可参考最近入库价' },
+  { key: 'st-last', group: '最近入库', label: '单价', kind: 'num', metric: '月底加权价', value: (it) => it.stock?.last ?? null, tip: '截止月底以前最近一笔采购收货或生产入库的单价' },
+  { key: 'st-date', group: '最近入库', label: '日期', kind: 'text', metric: '', value: (it) => it.stock?.lastDate ?? '' },
+]
 
 /** 一次最多画这么多行，其余点「显示更多」 */
 const PAGE = 200
@@ -42,17 +51,17 @@ function readHidden(): string[] {
 function buildCols(d: MarginData, metric: Metric): Col[] {
   const span = `近${d.months.length}月`
   const sparkTip = (m: string) => `${m}，每行用自己的刻度；波动不到数值的 20%（百分比指标 10 个百分点）时按这个幅度画，线平表示变化小`
-  const series = (it: MarginItem, m: Metric) => it.m.map((x) => metricValue(x, m))
   return [
     { key: 'code', label: '物料', kind: 'text', metric: '', value: (it) => it.code },
     { key: 'name', label: '物料名称', kind: 'text', metric: '', value: (it) => it.name },
-    { key: 'spark', group: '走势', label: metric, kind: 'spark', metric, value: (it) => changeOf(series(it, metric)), tip: `${sparkTip(metric)}；跟「月份列显示」走，点表头按末月较首月排序` },
+    { key: 'spark', group: '走势', label: metric, kind: 'spark', metric, value: (it) => changeOf(itemSeries(it, metric)), tip: `${sparkTip(metric)}；跟「月份列显示」走，点表头按末月较首月排序` },
     { key: 'group', label: '物料组', kind: 'text', metric: '', value: (it) => it.group },
-    ...SUM_METRICS.map((m): Col => ({ key: `sum-${m}`, group: span, label: m, kind: 'num', metric: m, value: (it) => metricValue(it.tot, m) })),
-    ...FIXED_SPARKS.map((m): Col => ({ key: `spark-${m}`, group: `${span}走势`, label: m, kind: 'spark', metric: m, value: (it) => changeOf(series(it, m)), tip: `${sparkTip(m)}；固定显示，点表头按末月较首月排序` })),
-    ...d.months.map((mo, i): Col => ({ key: `m-${mo}`, group: metric, label: mo, kind: 'num', metric, value: (it) => metricValue(it.m[i], metric) })),
-    { key: 'chg', group: metric, label: isPct(metric) ? '末月较首月（百分点）' : '末月较首月', kind: 'num', metric: 'chg', value: (it) => changeOf(series(it, metric)) },
-    { key: 'warn', label: '提示', kind: 'text', metric: '', value: (it) => warnText(it.tot) },
+    ...SUM_METRICS.map((m): Col => ({ key: `sum-${m}`, group: span, label: m, kind: 'num', metric: m, value: (it) => itemTotal(it, m) })),
+    ...STOCK_COLS,
+    ...FIXED_SPARKS.map((m): Col => ({ key: `spark-${m}`, group: `${span}走势`, label: m, kind: 'spark', metric: m, value: (it) => changeOf(itemSeries(it, m)), tip: `${sparkTip(m)}；固定显示，点表头按末月较首月排序` })),
+    ...d.months.map((mo, i): Col => ({ key: `m-${mo}`, group: metric, label: mo, kind: 'num', metric, value: (it) => itemSeries(it, metric)[i] })),
+    { key: 'chg', group: metric, label: isPct(metric) ? '末月较首月（百分点）' : '末月较首月', kind: 'num', metric: 'chg', value: (it) => changeOf(itemSeries(it, metric)) },
+    { key: 'warn', label: '提示', kind: 'text', metric: '', value: itemWarn },
   ]
 }
 
@@ -103,7 +112,7 @@ const Row = memo(function Row({ it, cols, metric, checked, selected, isPc, onTog
                 <span className="truncate" title={it.code}>{it.code}</span>
               </span>
             ) : c.kind === 'spark' ? (
-              <MarginSpark code={it.code} metric={c.metric} vals={it.m.map((x) => metricValue(x, c.metric as Metric))} />
+              <MarginSpark code={it.code} metric={c.metric} vals={itemSeries(it, c.metric as Metric)} />
             ) : c.key === 'name' ? (
               <span className="block" title={[it.name, it.spec].filter(Boolean).join('\n')}>
                 <span className="block truncate">{it.name}</span>
@@ -159,7 +168,7 @@ export default function MarginTable({ data, metric, picked, onToggle, onOpen, fs
   const cols = useMemo(() => allCols.filter((c) => !hidden.includes(c.key)), [allCols, hidden])
   const rows = useMemo(() => {
     const q = search.trim().toLowerCase()
-    const list = q ? data.items.filter((it) => [it.code, it.name, it.spec, it.group, warnText(it.tot)].some((s) => s.toLowerCase().includes(q))) : data.items
+    const list = q ? data.items.filter((it) => [it.code, it.name, it.spec, it.group, itemWarn(it)].some((s) => s.toLowerCase().includes(q))) : data.items
     const col = sort && allCols.find((c) => c.key === sort.key)
     if (!sort || !col) return list
     return list
@@ -173,14 +182,20 @@ export default function MarginTable({ data, metric, picked, onToggle, onOpen, fs
       })
       .map((x) => x.it)
   }, [data, search, sort, allCols])
-  /** 合计行：毛利率按合计重算；单价混在一起没有意义，不算 */
+  /** 合计行：毛利率按合计重算；单价和各物料单位不同的结存数量混在一起没有意义，不算 */
   const total = useMemo<MarginItem>(
-    () => ({ code: '合计', name: '', spec: '', group: '', uom: '', tot: sumAggs(rows.map((r) => r.tot)) ?? zeroAgg(), m: data.months.map((_, i) => sumAggs(rows.map((r) => r.m[i]))) }),
+    () => ({ code: '合计', name: '', spec: '', group: '', uom: '', tot: sumAggs(rows.map((r) => r.tot)) ?? zeroAgg(), m: data.months.map((_, i) => sumAggs(rows.map((r) => r.m[i]))), sold: rows.some((r) => r.sold), stock: { qty: [null], amt: [stockTotal(rows)], last: null, lastDate: '' } }),
     [rows, data.months],
   )
 
   const byCode = useMemo(() => new Map(data.items.map((x) => [x.code, x])), [data])
-  const valuesOf = useCallback((code: string, m: string) => (byCode.get(code)?.m ?? []).map((x) => metricValue(x, m as Metric)), [byCode])
+  const valuesOf = useCallback(
+    (code: string, m: string) => {
+      const it = byCode.get(code)
+      return it ? itemSeries(it, m as Metric) : []
+    },
+    [byCode],
+  )
 
   const clickHead = (key: string, kind: Col['kind']) =>
     setSort((s) => {

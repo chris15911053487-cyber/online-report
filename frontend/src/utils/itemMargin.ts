@@ -4,10 +4,10 @@
  */
 import { sparkSegments } from './bi'
 
-export const METRICS = ['毛利', '毛利率 %', '收入', '成本', '数量', '单位售价', '单位成本'] as const
+export const METRICS = ['毛利', '毛利率 %', '收入', '成本', '数量', '单位售价', '单位成本', '月底加权价'] as const
 export type Metric = (typeof METRICS)[number]
 /** 主表里固定显示的走势，不随「月份列显示」变化 */
-export const FIXED_SPARKS: Metric[] = ['收入', '成本', '毛利', '毛利率 %', '单位售价', '单位成本']
+export const FIXED_SPARKS: Metric[] = ['收入', '成本', '毛利', '毛利率 %', '单位售价', '单位成本', '月底加权价']
 export const SUM_METRICS: Metric[] = ['收入', '成本', '毛利', '毛利率 %']
 /** 没有物料编码的单据行（服务、费用），与后端 bi-templates/item-margin.js 的 NO_ITEM 一致 */
 export const NO_ITEM = '(无物料编码)'
@@ -39,17 +39,28 @@ export interface MarginItem {
   tot: Agg
   /** 与 months 对应；没有销售的月份为 null */
   m: (Agg | null)[]
+  /** 期内有没有符合条件的销售；没有的只看结存和加权价 */
+  sold: boolean
+  /** 没有库存流水的（服务、费用）为 null */
+  stock: Stock | null
+}
+/** 各月底的结存（全部仓库，不含调拨）和最近入库价 */
+export interface Stock {
+  qty: (number | null)[]
+  amt: number[]
+  last: number | null
+  lastDate: string
 }
 export interface MarginData {
   months: string[]
   items: MarginItem[]
   all: { tot: Agg; m: (Agg | null)[] }
-  /** 一笔数据都没有的月份 */
+  /** 一笔销售都没有的月份 */
   empty: string[]
 }
 export interface MarginResponse {
   months: string[]
-  items: { code: string; name: string; spec?: string; group: string; uom: string; cells: number[][] }[]
+  items: { code: string; name: string; spec?: string; group: string; uom: string; cells: number[][]; stock?: Stock | null }[]
 }
 
 export const zeroAgg = (): Agg => ({ qty: 0, rev: 0, cost: 0, accRev: 0, noCost: 0, noPrice: 0, soldQty: 0, soldRev: 0, soldCost: 0 })
@@ -66,7 +77,7 @@ export function buildMargin(res: MarginResponse): MarginData {
   const n = res.months.length
   const all = { tot: zeroAgg(), m: Array.from({ length: n }, (): Agg | null => null) }
   const items = res.items.map((it) => {
-    const out: MarginItem = { code: it.code, name: it.name, spec: it.spec || '', group: it.group, uom: it.uom, tot: zeroAgg(), m: Array.from({ length: n }, () => null) }
+    const out: MarginItem = { code: it.code, name: it.name, spec: it.spec || '', group: it.group, uom: it.uom, tot: zeroAgg(), m: Array.from({ length: n }, () => null), sold: it.cells.length > 0, stock: it.stock ?? null }
     for (const [idx, qty, rev, cost, accRev, noCost, noPrice, soldQty, soldRev, soldCost] of it.cells) {
       if (idx < 0 || idx >= n) continue
       const x = { qty, rev, cost, accRev, noCost, noPrice, soldQty, soldRev, soldCost }
@@ -77,9 +88,14 @@ export function buildMargin(res: MarginResponse): MarginData {
     }
     return out
   })
-  items.sort((a, b) => b.tot.rev - b.tot.cost - (a.tot.rev - a.tot.cost) || a.code.localeCompare(b.code))
+  // 没有销售的排在后面，结存金额大的在前
+  items.sort((a, b) => Number(b.sold) - Number(a.sold) || b.tot.rev - b.tot.cost - (a.tot.rev - a.tot.cost) || (a.sold ? 0 : stockAmt(b) - stockAmt(a)) || a.code.localeCompare(b.code))
   return { months: res.months, items, all, empty: res.months.filter((_, i) => !all.m[i]) }
 }
+
+/** 期末结存金额 */
+const stockAmt = (it: MarginItem) => it.stock?.amt.at(-1) ?? 0
+export const stockTotal = (items: MarginItem[]) => round(items.reduce((s, it) => s + stockAmt(it), 0), 2) ?? 0
 
 const round = (v: number, d: number) => (Number.isFinite(v) ? Number(v.toFixed(d)) : null)
 const EPS = 1e-6
@@ -102,8 +118,21 @@ export function metricValue(o: Agg | null, metric: Metric): number | null {
       return o.soldQty > EPS ? round(o.soldRev / o.soldQty, 4) : null
     case '单位成本':
       return o.soldQty > EPS ? round(o.soldCost / o.soldQty, 4) : null
+    // 来自库存，不在销售汇总里，见 itemSeries
+    case '月底加权价':
+      return null
   }
 }
+
+/** 第 i 个月底的加权价 = 结存金额 ÷ 结存数量；结存为 0 或负数时没有 */
+export function avgPrice(it: MarginItem, i: number): number | null {
+  const q = it.stock?.qty.at(i)
+  return it.stock && q != null && q > EPS ? round((it.stock.amt.at(i) ?? 0) / q, 4) : null
+}
+/** 一个物料某指标的逐月数值 */
+export const itemSeries = (it: MarginItem, m: Metric) => it.m.map((x, i) => (m === '月底加权价' ? avgPrice(it, i) : metricValue(x, m)))
+/** 整段时间的数；加权价取期末，没有销售的物料其余指标为空 */
+export const itemTotal = (it: MarginItem, m: Metric) => (m === '月底加权价' ? avgPrice(it, -1) : it.sold ? metricValue(it.tot, m) : null)
 
 export interface DocAmount {
   Qty: number
@@ -128,7 +157,7 @@ export function docSplit<T extends DocAmount>(rows: T[]): ({ label: string } & D
 export const docSum = (rows: DocAmount[]): DocAmount => rows.reduce<DocAmount>((a, r) => ({ Qty: a.Qty + r.Qty, Rev: a.Rev + r.Rev, Cost: a.Cost + r.Cost }), { Qty: 0, Rev: 0, Cost: 0 })
 
 export const isPct = (m: string) => m.includes('%')
-export const isUnit = (m: string) => m.startsWith('单位')
+export const isUnit = (m: string) => m.startsWith('单位') || m === '月底加权价'
 
 export function formatMetric(v: number | null | undefined, metric: string): string {
   if (v == null) return '—'
@@ -145,6 +174,12 @@ export function changeOf(vals: (number | null)[]): number | null {
 
 export function warnText(t: Agg): string {
   return [t.noCost && `缺成本 ${t.noCost} 行`, t.noPrice && `售价为 0 有 ${t.noPrice} 行`].filter(Boolean).join('；')
+}
+
+/** 主表「提示」列 */
+export function itemWarn(it: MarginItem): string {
+  const q = it.stock?.qty.at(-1) ?? 0
+  return [!it.sold && '没有销售', warnText(it.tot), q > EPS && Math.abs(stockAmt(it)) < 0.01 && '有结存但没有成本', q < -EPS && '结存为负'].filter(Boolean).join('；')
 }
 
 /** 单元格背景条的刻度上限：同一组单价共用，长短才能互相比 */
@@ -210,16 +245,17 @@ export function monthRange(months: string[]): { from: string; to: string } {
 /** 物料编码 → 颜色 / 形状序号；去掉别的物料时不换色 */
 export type Picks = [string, number][]
 
-/** 沿用上次勾选里这次还在的；一个都没有时取毛利绝对值最大的 5 个 */
+/** 沿用上次勾选里这次还在的；一个都没有时取毛利绝对值最大的 5 个（都没有销售时取结存金额最大的） */
 export function defaultPicks(d: MarginData, old: Picks): Picks {
   const codes = new Set(d.items.map((x) => x.code))
   const seen = new Set<number>()
   const keep = old.filter(([c, s]) => codes.has(c) && s >= 0 && s < MAX_PICK && !seen.has(s) && seen.add(s))
   if (keep.length) return keep
+  const anySold = d.items.some((x) => x.sold && x.code !== NO_ITEM)
   const abs = (x: MarginItem) => Math.abs(x.tot.rev - x.tot.cost)
   return d.items
-    .filter((x) => x.code !== NO_ITEM)
-    .sort((a, b) => abs(b) - abs(a))
+    .filter((x) => x.code !== NO_ITEM && (x.sold || !anySold))
+    .sort((a, b) => abs(b) - abs(a) || stockAmt(b) - stockAmt(a))
     .slice(0, 5)
     .map((x, i) => [x.code, i])
 }

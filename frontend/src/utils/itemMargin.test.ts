@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { auditBarMax, auditTable, barMax, barWidth, buildMargin, changeOf, defaultPicks, docMetric, docSplit, formatMetric, lineOption, metricValue, monthRange, niceTicks, sparkOf, sumAggs, togglePick, warnText, zeroAgg, type AuditRow, type Picks } from './itemMargin'
+import { avgPrice, itemSeries, itemTotal, itemWarn, stockTotal, auditBarMax, auditTable, barMax, barWidth, buildMargin, changeOf, defaultPicks, docMetric, docSplit, formatMetric, lineOption, metricValue, monthRange, niceTicks, sparkOf, sumAggs, togglePick, warnText, zeroAgg, type AuditRow, type Picks } from './itemMargin'
 
 const res = {
   months: ['2026-10', '2026-11', '2026-12'],
@@ -55,6 +55,37 @@ describe('汇总', () => {
     expect(formatMetric(27.26214, '单位成本')).toBe('27.2621')
     expect(formatMetric(40.1, '毛利率 %')).toBe('40.10%')
     expect(formatMetric(null, '收入')).toBe('—')
+  })
+})
+
+describe('没有销售的物料', () => {
+  const stock = (qty: number[], amt: number[]) => ({ qty, amt, last: 5, lastDate: '2026-10-08' })
+  const info = { name: '', group: '原材料', uom: 'kg', cells: [] }
+  const d = buildMargin({
+    months: res.months,
+    items: [
+      { ...res.items[1], stock: stock([0, 0, -2], [0, 0, -10]) },
+      { ...info, code: 'R1', stock: stock([100, 60, 0], [500, 330, 0]) },
+      { ...info, code: 'R2', stock: stock([10, 10, 10], [40, 40, 45]) },
+      { ...info, code: 'R3', stock: stock([1, 1, 1], [0, 0, 0]) },
+    ],
+  })
+  const by = (c: string) => d.items.find((x) => x.code === c)!
+  it('排在有销售的后面（亏本的也在前），按结存金额从大到小；不影响收入合计', () => {
+    expect(d.items.map((x) => x.code)).toEqual(['B', 'R2', 'R1', 'R3'])
+    expect(d.all.tot.rev).toBe(50)
+    expect(stockTotal(d.items)).toBe(35)
+  })
+  it('收入、毛利为空，不是 0；加权价 = 结存金额 ÷ 结存数量，结存不大于 0 时没有', () => {
+    expect([itemTotal(by('R2'), '收入'), itemTotal(by('R2'), '毛利')]).toEqual([null, null])
+    expect(itemSeries(by('R1'), '月底加权价')).toEqual([5, 5.5, null])
+    expect(itemTotal(by('R2'), '月底加权价')).toBe(4.5)
+    expect(avgPrice(by('B'), -1)).toBeNull()
+  })
+  it('提示、默认对比', () => {
+    expect([itemWarn(by('R1')), itemWarn(by('R3')), itemWarn(by('B'))]).toEqual(['没有销售', '没有销售；有结存但没有成本', '售价为 0 有 1 行；结存为负'])
+    expect(defaultPicks(d, []).map(([c]) => c)).toEqual(['B'])
+    expect(defaultPicks({ ...d, items: d.items.filter((x) => !x.sold) }, []).map(([c]) => c)).toEqual(['R2', 'R1', 'R3'])
   })
 })
 

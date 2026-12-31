@@ -74,6 +74,32 @@ test('月份连续、跨年；长表按物料归并', () => {
   assert.deepEqual(items, [{ code: 'A', name: '甲', spec: '20kg/桶', group: '成品', uom: '个', cells: [[0, 1, 10, 6, 0, 0, 0, 3, 30, 18], [2, 2, 20, 12, 0, 1, 0, 3, 30, 18]] }]);
 });
 
+const stockRow = (ItemCode, Idx, Qty, Val, p) => ({ ItemCode, Idx, Qty, Val, LastPrice: 5, LastDate: '2026-10-08', ItemName: '乙', Spec: null, GroupName: '原材料', Uom: 'kg', ...p });
+
+test('月底结存 = 首月以前 + 逐月累加；没动过也没结存的不列', () => {
+  const s = m.shapeStock([stockRow('R', 0, 100, 500), stockRow('R', 2, -40, -200), stockRow('Z', 0, 0, 0), stockRow('M', 1, 0, 0)], 3);
+  assert.deepEqual(s.get('R').stock, { qty: [100, 60, 60], amt: [500, 300, 300], last: 5, lastDate: '2026-10-08' });
+  assert.deepEqual(['R', 'Z', 'M'].map((c) => s.get(c).listed), [true, false, true]);
+});
+
+test('物料范围：全部 / 有销售 / 没销售；填了客户只列有销售的', () => {
+  const items = [{ code: 'A', cells: [[0, 1]] }];
+  const stocks = m.shapeStock([stockRow('A', 0, 1, 2), stockRow('R', 0, 100, 500), stockRow('Z', 0, 0, 0)], 2);
+  const codes = (b) => m.mergeStock(items, stocks, m.parseInput({ endMonth: '2026-12', months: 2, ...b })).map((x) => x.code);
+  assert.deepEqual(codes({}), ['A', 'R']);
+  assert.deepEqual(codes({ scope: 'sold' }), ['A']);
+  assert.deepEqual(codes({ scope: 'unsold' }), ['R']);
+  assert.deepEqual(codes({ customer: 'C1' }), ['A']);
+  assert.throws(() => codes({ scope: 'unsold', customerGroup: '105' }), /对不上客户/);
+  assert.throws(() => codes({ scope: 'x' }), /物料范围/);
+});
+
+test('库存查询只带物料、物料组条件，参数绑定', () => {
+  const q = m.stockQuery(m.parseInput({ endMonth: '2026-12', item: "=B'2", itemGroup: '101', customer: 'C1', basis: 'invoiced' }));
+  assert.deepEqual(q.params.map((p) => p.value), ["B'2", 101]);
+  assert.doesNotMatch(q.text, /B'2/);
+});
+
 test('权限跟菜单走：角色不符、菜单停用或不存在都 403，且不取数', async () => {
   for (const p of [{ roles: ['operator'] }, { menu: { enabled: false, roles_json: '["leader"]' } }, { menu: null }]) {
     reset(p);

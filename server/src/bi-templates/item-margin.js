@@ -7,6 +7,8 @@
  * - 成本 = SAP 实际过账的库存成本（OINM.TransValue）：基于交货开的发票取原交货行的成本；直接开票取发票自己的出库；
  *   预留发票取后来交货的成本；不动库存的贷项（只退钱）没有成本
  * - 数量折算为库存单位；已取消的单据和取消单都不算；手工关闭、不会再开票的交货不计收入，成本照算
+ * - 没有销售的物料也列（范围 scope）：期内有库存流水，或期末有结存。收入、成本、毛利为空，只有结存和加权价
+ * - 期末结存、各月月底加权价（stockCte）与下面的 cost-trace.js 同一口径
  * - 月底加权价由 src/cost-trace.js 累加库存流水（全部仓库合并，不含调拨）；库存审计见 src/stock-audit.js（含调拨，可选仓库）
  */
 const { auditSql } = require('../stock-audit');
@@ -20,7 +22,7 @@ const NO_ITEM = "N'(无物料编码)'";
 const MONTHS = Array.from({ length: 12 }, (_, i) => i + 1);
 
 const METRICS = [
-  ['margin', '毛利'], ['margin_pct', '毛利率 %'], ['rev', '收入'], ['cost', '成本'], ['qty', '数量'], ['unit_price', '单位售价'], ['unit_cost', '单位成本'],
+  ['margin', '毛利'], ['margin_pct', '毛利率 %'], ['rev', '收入'], ['cost', '成本'], ['qty', '数量'], ['unit_price', '单位售价'], ['unit_cost', '单位成本'], ['avg_cost', '月底加权价'],
 ].map(([value, label]) => ({ value, label }));
 const MONTH_OPTIONS = [3, 6, 12].map((n) => ({ value: n, label: `近 ${n} 个月` }));
 
@@ -30,6 +32,10 @@ const P_MONTHS = { name: 'months', type: 'number', label: '连续月数', requir
 const P_SPAN = { name: 'months', type: 'number', label: '连续月数', required: true, default: 6, min: 1, max: 12 };
 const P_METRIC = { name: 'metric', type: 'string', label: '月份列显示', required: true, default: 'margin', options: METRICS };
 const P_ITEM = { name: 'itemCode', type: 'string', label: '物料编码', required: true };
+const SCOPES = [['all', '全部'], ['sold', '只看有销售'], ['unsold', '只看没销售']].map(([value, label]) => ({ value, label }));
+const P_SCOPE = { name: 'scope', type: 'string', label: '物料范围', required: true, default: 'all', options: SCOPES };
+const GROUP_OPTIONS = { queryKey: 'margin_item_groups', valueColumn: 'GroupCode', labelColumn: 'GroupName' };
+const P_GROUP = { name: 'itemGroup', type: 'number', label: '物料组', required: false, optionsQuery: GROUP_OPTIONS };
 const WHS_OPTIONS = { queryKey: 'audit_warehouses', valueColumn: 'WhsCode', labelColumn: 'WhsName' };
 const P_WHS = { name: 'whs', type: 'string', label: '仓库', required: false, optionsQuery: WHS_OPTIONS };
 
@@ -111,6 +117,28 @@ function eventsCte(byItem) {
 )`;
 }
 
+/** 期末有结存：数量不为 0，或还挂着金额 */
+const hasStock = (q, v) => `(ABS(${q}) > 0.000001 OR ABS(${v}) >= 0.01)`;
+/**
+ * 库存（全部仓库合并，不含调拨）：
+ *   SB = 物料 × 月份的净变动，Idx 0 = 首月以前合计，1 = 首月；累加到第 k 月就是当月月底的结存
+ *   LI = 截止月底以前最近一笔入库（采购收货 / 采购发票 / 收货、生产入库，同 cost-trace.js 的 INBOUND）
+ */
+const STOCK_IDX = `CASE WHEN M.DocDate < ${FIRST} THEN 0 ELSE DATEDIFF(MONTH, ${FIRST}, M.DocDate) + 1 END`;
+const stockCte = () => `SB AS (
+  SELECT M.ItemCode, ${STOCK_IDX} AS Idx, SUM(M.InQty - M.OutQty) AS Qty, SUM(M.TransValue) AS Val
+  FROM OINM M WHERE M.TransType <> 67 AND M.DocDate < ${NEXT}
+  GROUP BY M.ItemCode, ${STOCK_IDX}
+), LI AS (
+  SELECT X.ItemCode, CONVERT(char(10), X.DocDate, 120) AS LastDate, X.TransValue / (X.InQty - X.OutQty) AS LastPrice
+  FROM (
+    SELECT M.ItemCode, M.DocDate, M.InQty, M.OutQty, M.TransValue, ROW_NUMBER() OVER (PARTITION BY M.ItemCode ORDER BY M.TransNum DESC) AS Rn
+    FROM OINM M WHERE M.TransType IN (18, 20, 59) AND M.InQty - M.OutQty > 0.000001 AND M.DocDate < ${NEXT}
+  ) X WHERE X.Rn = 1
+)`;
+/** 物料组条件（E = 销售事件）；选了物料组就不含没有物料编码的行 */
+const IN_GROUP = '(@itemGroup IS NULL OR EXISTS (SELECT 1 FROM OITM GI WHERE GI.ItemCode = E.ItemCode AND GI.ItmsGrpCod = @itemGroup))';
+
 const TOTALS = `SUM(E.Qty) AS Qty, SUM(E.Rev) AS Rev, SUM(E.Cost) AS Cost, SUM(E.Rev - E.Cost) AS Margin,
   SUM(E.Rev - E.Cost) / CASE WHEN SUM(E.Rev) > 0 THEN SUM(E.Rev) END AS MarginPct, SUM(CASE WHEN E.Invoiced = 0 THEN E.Rev ELSE 0 END) AS AccRev, SUM(E.NoCost) AS NoCost`;
 /** 单位售价、单位成本只算卖出的行：混进退货时，退的那批成本不同会把平均值拉歪（净数量很小时尤其离谱） */
@@ -126,13 +154,13 @@ const summarySql = (byItem) => `${eventsCte(byItem)}
 SELECT ${TOTALS}${byItem ? `, ${UNITS}` : ''},
   CASE WHEN SUM(E.NoCost) > 0 THEN N'有 ' + CONVERT(nvarchar(20), SUM(E.NoCost)) + N' 行没有成本，毛利偏高' ELSE N'' END AS CostText,
   N'其中未开票 ' + CONVERT(nvarchar(40), CAST(SUM(CASE WHEN E.Invoiced = 0 THEN E.Rev ELSE 0 END) AS money), 1) AS RevText
-FROM Ev E HAVING COUNT(*) > 0`;
+FROM Ev E${byItem ? '' : ` WHERE ${IN_GROUP}`} HAVING COUNT(*) > 0`;
 
 const monthlySql = (byItem) => `${eventsCte(byItem)}, Mon AS (
   SELECT DATEADD(MONTH, N.n, ${FIRST}) AS D FROM (VALUES (0), (1), (2), (3), (4), (5), (6), (7), (8), (9), (10), (11)) AS N(n) WHERE N.n < @months
 )
 SELECT CONVERT(char(7), M.D, 120) AS SaleMonth, ${TOTALS}${byItem ? `, ${UNITS}` : ''}
-FROM Mon M LEFT JOIN Ev E ON E.DocDate >= M.D AND E.DocDate < DATEADD(MONTH, 1, M.D)
+FROM Mon M LEFT JOIN Ev E ON E.DocDate >= M.D AND E.DocDate < DATEADD(MONTH, 1, M.D)${byItem ? '' : ` AND ${IN_GROUP}`}
 GROUP BY M.D ORDER BY M.D`;
 
 const trendSql = MONTHS.map((k) => {
@@ -166,22 +194,27 @@ ORDER BY X.TransNum
 -- @compute cost-summary`;
 const FLOW_NOTE = '按库存流水累加，全部仓库合并，不含仓库间调拨；加权价 = 结存金额 ÷ 结存数量。';
 
+const STOCK_COLS = [
+  num('StockQty', '期末结存数量'), num('StockAmt', '期末结存金额', 'money'), num('AvgPrice', '月底加权价', 'price'), num('LastPrice', '最近入库价', 'price'), attr('LastDate', '最近入库日期'),
+];
+const STOCK_NOTE = '没有销售的物料也列（期内有出入库或期末有结存的），收入、成本、毛利为空。月底加权价 = 期末结存金额 ÷ 结存数量（全部仓库，不含调拨），结存为 0 时没有；最近入库价 = 截止月底以前最近一笔采购收货或生产入库的单价。';
+
 const queries = [
   {
     queryKey: 'margin_summary', label: '销售毛利合计', description: '近几个月全部物料的收入、成本、毛利和毛利率合计',
-    sqlText: summarySql(false), params: [P_END, P_MONTHS],
+    sqlText: summarySql(false), params: [P_END, P_MONTHS, P_GROUP],
     columns: [...MEASURES, ...EXTRA, attr('CostText', '成本提示'), attr('RevText', '未开票说明')],
     caliberNote: MARGIN_NOTE, sampleQuestions: ['近 6 个月总共赚了多少毛利？'],
   },
   {
     queryKey: 'margin_monthly', label: '销售毛利逐月', description: '全部物料每个月的收入、成本、毛利和毛利率',
-    sqlText: monthlySql(false), params: [P_END, P_MONTHS],
+    sqlText: monthlySql(false), params: [P_END, P_MONTHS, P_GROUP],
     columns: [time('SaleMonth', '月份'), ...MEASURES, ...EXTRA],
     caliberNote: MARGIN_NOTE, sampleQuestions: ['最近半年毛利率是升还是降？'],
   },
   {
-    queryKey: 'margin_items', label: '单品毛利', description: '每个物料近几个月的收入、成本、毛利、毛利率、单位售价、单位成本，以及选定指标的逐月数值',
-    sqlText: `${eventsCte(false)}, A AS (
+    queryKey: 'margin_items', label: '单品毛利与成本价', description: '每个物料（含没有销售的原材料、半成品）近几个月的收入、成本、毛利、单位售价、单位成本，期末结存数量、金额、加权价，最近入库价，以及选定指标的逐月数值',
+    sqlText: `${eventsCte(false)}, ${stockCte()}, A AS (
   SELECT E.ItemCode, DATEDIFF(MONTH, ${FIRST}, E.DocDate) + 1 AS Idx, SUM(E.Qty) AS Qty, SUM(E.Rev) AS Rev, SUM(E.Cost) AS Cost,
     ${sold('Qty')} AS SoldQty, ${sold('Rev')} AS SoldRev, ${sold('Cost')} AS SoldCost
   FROM Ev E GROUP BY E.ItemCode, DATEDIFF(MONTH, ${FIRST}, E.DocDate) + 1
@@ -189,30 +222,46 @@ const queries = [
   SELECT A.ItemCode, A.Idx, CASE @metric WHEN 'rev' THEN A.Rev WHEN 'cost' THEN A.Cost WHEN 'qty' THEN A.Qty
     WHEN 'margin_pct' THEN (A.Rev - A.Cost) * 100.0 / CASE WHEN A.Rev > 0 THEN A.Rev END WHEN 'unit_price' THEN A.SoldRev / NULLIF(A.SoldQty, 0)
     WHEN 'unit_cost' THEN A.SoldCost / NULLIF(A.SoldQty, 0) ELSE A.Rev - A.Cost END AS Val
-  FROM A
+  FROM A WHERE @metric <> 'avg_cost'
+  UNION ALL
+  SELECT S.ItemCode, N.n, SUM(S.Val) / NULLIF(SUM(S.Qty), 0)
+  FROM SB S INNER JOIN (VALUES ${MONTHS.map((k) => `(${k})`).join(', ')}) AS N(n) ON S.Idx <= N.n
+  WHERE @metric = 'avg_cost' AND N.n <= @months
+  GROUP BY S.ItemCode, N.n HAVING SUM(S.Qty) > 0.000001
 ), P AS (
   SELECT V.ItemCode, ${MONTHS.map((k) => `MAX(CASE WHEN V.Idx = ${k} THEN V.Val END) AS M${k}`).join(', ')}
   FROM V GROUP BY V.ItemCode
 ), T AS (
   SELECT E.ItemCode, ${TOTALS}, ${UNITS} FROM Ev E GROUP BY E.ItemCode
+), St AS (
+  SELECT SB.ItemCode, SUM(SB.Qty) AS StockQty, SUM(SB.Val) AS StockAmt, MAX(CASE WHEN SB.Idx > 0 THEN 1 ELSE 0 END) AS Moved FROM SB GROUP BY SB.ItemCode
+), K AS (
+  SELECT ISNULL(T.ItemCode, St.ItemCode) AS ItemCode, CASE WHEN T.ItemCode IS NULL THEN N'无' ELSE N'有' END AS HasSales,
+    T.Qty, T.Rev, T.Cost, T.Margin, T.MarginPct, T.UnitPrice, T.UnitCost, T.AccRev, T.NoCost, St.StockQty, St.StockAmt
+  FROM T FULL OUTER JOIN St ON St.ItemCode = T.ItemCode
+  WHERE (T.ItemCode IS NOT NULL AND @scope <> 'unsold')
+    OR (T.ItemCode IS NULL AND @scope <> 'sold' AND (St.Moved = 1 OR ${hasStock('St.StockQty', 'St.StockAmt')}))
 )
-SELECT T.ItemCode, ISNULL(I.ItemName, N'服务 / 费用类') AS ItemName, NULLIF(LTRIM(RTRIM(I.Spec)), N'') AS Spec, G.ItmsGrpNam AS GroupName, I.InvntryUom AS Uom,
+SELECT K.ItemCode, ISNULL(I.ItemName, N'服务 / 费用类') AS ItemName, NULLIF(LTRIM(RTRIM(I.Spec)), N'') AS Spec, G.ItmsGrpNam AS GroupName, I.InvntryUom AS Uom,
   ${trendSql} AS Trend,
-  T.Qty, T.Rev, T.Cost, T.Margin, T.MarginPct, T.UnitPrice, T.UnitCost, T.AccRev, T.NoCost,
+  K.HasSales, K.Qty, K.Rev, K.Cost, K.Margin, K.MarginPct, K.UnitPrice, K.UnitCost, K.AccRev, K.NoCost,
+  K.StockQty, K.StockAmt, CASE WHEN K.StockQty > 0.000001 THEN K.StockAmt / K.StockQty END AS AvgPrice, LI.LastPrice, LI.LastDate,
   ${MONTHS.map((k) => `P.M${k}`).join(', ')},
   ${MONTHS.map((k) => `CASE WHEN @months >= ${k} THEN CONVERT(char(7), DATEADD(MONTH, ${k - 1}, ${FIRST}), 120) END AS L${k}`).join(', ')}
-FROM T INNER JOIN P ON P.ItemCode = T.ItemCode
-LEFT JOIN OITM I ON I.ItemCode = T.ItemCode
+FROM K LEFT JOIN P ON P.ItemCode = K.ItemCode
+LEFT JOIN LI ON LI.ItemCode = K.ItemCode
+LEFT JOIN OITM I ON I.ItemCode = K.ItemCode
 LEFT JOIN OITB G ON G.ItmsGrpCod = I.ItmsGrpCod
-ORDER BY T.Margin DESC, T.ItemCode`,
-    params: [P_END, P_MONTHS, P_METRIC],
+WHERE @itemGroup IS NULL OR I.ItmsGrpCod = @itemGroup
+ORDER BY CASE WHEN K.Rev IS NULL THEN 1 ELSE 0 END, K.Margin DESC, K.StockAmt DESC, K.ItemCode`,
+    params: [P_END, P_MONTHS, P_METRIC, P_SCOPE, P_GROUP],
     columns: [
       attr('ItemCode', '物料编码'), dim('ItemName', '物料名称'), attr('Spec', '规格'), dim('GroupName', '物料组'), attr('Uom', '单位'), attr('Trend', '走势'),
-      ...MEASURES, ...UNIT_COLS, ...EXTRA,
+      dim('HasSales', '期内有无销售'), ...MEASURES, ...UNIT_COLS, ...STOCK_COLS, ...EXTRA,
       ...MONTHS.map((k) => num(`M${k}`, `第 ${k} 个月`)), ...MONTHS.map((k) => attr(`L${k}`, `第 ${k} 个月是哪月`)),
     ],
-    caliberNote: `${UNIT_NOTE} M1～M12 是选定指标从最早到最晚的逐月数值，对应月份在 L1～L12。`,
-    sampleQuestions: ['近 6 个月哪些物料毛利最高？', '哪些物料在亏本卖？'],
+    caliberNote: `${UNIT_NOTE} ${STOCK_NOTE} M1～M12 是选定指标从最早到最晚的逐月数值，对应月份在 L1～L12。`,
+    sampleQuestions: ['近 6 个月哪些物料毛利最高？', '哪些物料在亏本卖？', '原材料现在的成本价各是多少？', '哪些没有销售的物料压的库存金额最多？'],
   },
   {
     queryKey: 'item_margin_summary', label: '单个物料毛利合计', description: '某个物料近几个月的收入、成本、毛利、单位售价和单位成本',
@@ -268,6 +317,24 @@ SELECT ${NO_ITEM}, N'服务 / 费用类', NULL, NULL, NULL WHERE @itemCode = ${N
     sampleQuestions: ['Y01-002 这个月的库存审计', 'Y01-002 的库存是哪张单变少的？'],
   },
   {
+    queryKey: 'stock_value_by_group', label: '各物料组结存金额', description: '截止月底每个物料组的结存金额和有结存的物料数，不分有没有销售',
+    sqlText: `SELECT ISNULL(G.ItmsGrpNam, N'未分组') AS GroupName, SUM(S.Val) AS StockAmt, COUNT(*) AS Items
+FROM (
+  SELECT M.ItemCode, SUM(M.InQty - M.OutQty) AS Qty, SUM(M.TransValue) AS Val
+  FROM OINM M WHERE M.TransType <> 67 AND M.DocDate < ${NEXT} GROUP BY M.ItemCode
+) S LEFT JOIN OITM I ON I.ItemCode = S.ItemCode LEFT JOIN OITB G ON G.ItmsGrpCod = I.ItmsGrpCod
+WHERE ${hasStock('S.Qty', 'S.Val')} AND (@itemGroup IS NULL OR I.ItmsGrpCod = @itemGroup)
+GROUP BY ISNULL(G.ItmsGrpNam, N'未分组') ORDER BY SUM(S.Val) DESC`,
+    params: [P_END, P_GROUP],
+    columns: [dim('GroupName', '物料组'), num('StockAmt', '期末结存金额', 'money'), num('Items', '有结存的物料数', 'integer')],
+    caliberNote: '按库存流水累加到截止月底，全部仓库合并，不含调拨。', sampleQuestions: ['哪个物料组压的库存金额最大？'],
+  },
+  {
+    queryKey: 'margin_item_groups', label: '物料组清单', description: '物料组下拉选项',
+    sqlText: 'SELECT G.ItmsGrpCod AS GroupCode, G.ItmsGrpNam AS GroupName FROM OITB G ORDER BY G.ItmsGrpNam', params: [],
+    columns: [attr('GroupCode', '物料组代码'), dim('GroupName', '物料组')], sampleQuestions: [],
+  },
+  {
     queryKey: 'audit_warehouses', label: '仓库清单', description: '库存审计的仓库下拉选项',
     sqlText: "SELECT W.WhsCode, W.WhsCode + N' ' + ISNULL(W.WhsName, N'') AS WhsName FROM OWHS W ORDER BY W.WhsCode", params: [],
     columns: [attr('WhsCode', '仓库编码'), dim('WhsName', '仓库')], sampleQuestions: [],
@@ -277,8 +344,8 @@ SELECT ${NO_ITEM}, N'服务 / 费用类', NULL, NULL, NULL WHERE @itemCode = ${N
 const kpi = (chartKey, label, queryKey, value, labelCol) => ({
   chartKey, label, type: 'kpi', queryKey, encoding: { value, negativeRed: true, ...(labelCol ? { label: labelCol } : {}) }, size: { w: 3, h: 1 },
 });
-const moneyChart = (chartKey, label, queryKey) => ({
-  chartKey, label, type: 'bar', queryKey, encoding: { dimension: 'SaleMonth', values: ['Rev', 'Cost', 'Margin'] }, size: { w: 6, h: 2 },
+const moneyChart = (chartKey, label, queryKey, w = 6) => ({
+  chartKey, label, type: 'bar', queryKey, encoding: { dimension: 'SaleMonth', values: ['Rev', 'Cost', 'Margin'] }, size: { w, h: 2 },
 });
 
 const ALL = '全部物料';
@@ -288,13 +355,14 @@ const allCharts = [
   kpi('margin_kpi_cost', '成本', 'margin_summary', 'Cost', 'CostText'),
   kpi('margin_kpi_margin', '毛利', 'margin_summary', 'Margin'),
   kpi('margin_kpi_pct', '毛利率', 'margin_summary', 'MarginPct'),
-  moneyChart('margin_month_amount', '收入 / 成本 / 毛利', 'margin_monthly'),
-  { chartKey: 'margin_month_pct', label: '毛利率走势', type: 'line', queryKey: 'margin_monthly', encoding: { dimension: 'SaleMonth', value: 'MarginPct' }, size: { w: 6, h: 2 } },
+  moneyChart('margin_month_amount', '收入 / 成本 / 毛利', 'margin_monthly', 4),
+  { chartKey: 'margin_month_pct', label: '毛利率走势', type: 'line', queryKey: 'margin_monthly', encoding: { dimension: 'SaleMonth', value: 'MarginPct' }, size: { w: 4, h: 2 } },
+  { chartKey: 'stock_value_by_group', label: '各物料组期末结存金额', subtitle: '含没有销售的物料', type: 'bar', queryKey: 'stock_value_by_group', encoding: { dimension: 'GroupName', value: 'StockAmt' }, size: { w: 4, h: 2 } },
   {
-    chartKey: 'margin_items', label: '单品毛利', subtitle: '点一行看这个物料的逐月明细和库存审计；月份列和走势显示上方选的指标', type: 'table', queryKey: 'margin_items',
+    chartKey: 'margin_items', label: '单品毛利与成本价', subtitle: '点一行看这个物料的逐月明细和库存审计；月份列和走势显示上方选的指标；没有销售的物料排在后面，只有结存和加权价', type: 'table', queryKey: 'margin_items',
     encoding: {
       columns: [
-        'ItemCode', { column: 'ItemName', subColumn: 'Spec' }, { column: 'Trend', format: 'spark' }, 'Rev', 'Cost', 'Margin', 'MarginPct', 'Qty', 'UnitPrice', 'UnitCost',
+        'ItemCode', { column: 'ItemName', subColumn: 'Spec' }, { column: 'Trend', format: 'spark' }, 'Rev', 'Cost', 'Margin', 'MarginPct', 'Qty', 'UnitPrice', 'UnitCost', 'StockQty', 'StockAmt', 'AvgPrice', 'LastPrice', 'LastDate',
         ...MONTHS.map((k) => ({ column: `M${k}`, labelColumn: `L${k}` })), 'NoCost',
       ],
       negativeRed: true, searchable: true, selectFilter: { filter: 'itemCode', column: 'ItemCode', tab: ONE },
@@ -347,11 +415,13 @@ function buildDashboard() {
   return {
     dashboardKey: 'item_margin',
     label: '单品毛利走势',
-    description: '每个物料近几个月的收入、成本、毛利；点一个物料看单位成本和库存审计',
+    description: '每个物料近几个月的收入、成本、毛利，以及没有销售的物料的结存和加权价；点一个物料看单位成本和库存审计',
     filters: [
       { name: 'endMonth', label: '截止月份', type: 'month', default: TODAY_MONTH },
       { name: 'months', label: '连续月数', type: 'select', default: 6, options: MONTH_OPTIONS },
       { name: 'metric', label: '月份列显示', type: 'select', default: 'margin', options: METRICS },
+      { name: 'scope', label: '物料范围', type: 'select', default: 'all', options: SCOPES },
+      { name: 'itemGroup', label: '物料组', type: 'select', optionsQuery: GROUP_OPTIONS },
       { name: 'itemCode', label: '单品（物料编码）', type: 'string' },
       { name: 'whs', label: '库存审计的仓库', type: 'select', optionsQuery: WHS_OPTIONS },
     ],
@@ -366,4 +436,4 @@ function buildDashboard() {
 const retired = ['item_cost_sources', 'item_cost_lines'];
 
 // 独立页面「单品毛利分析」（src/item-margin.js）共用同一套取数，保证两边口径一致
-module.exports = { queries, charts, retired, buildDashboard, eventsCte, sold, FIRST, NO_ITEM, P_END, P_ITEM };
+module.exports = { queries, charts, retired, buildDashboard, eventsCte, stockCte, sold, FIRST, NO_ITEM, P_END, P_ITEM };
