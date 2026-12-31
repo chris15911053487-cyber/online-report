@@ -9,7 +9,7 @@ import SparkCell from './SparkCell'
 import { columnLabel, sameRow, type BiRow } from '../../utils/biOption'
 import { cellBarStyle } from '../../utils/cellBar'
 import { barWidth, SLOT_TOKENS } from '../../utils/itemMargin'
-import { expandSubColumns, filterRows, sortRows, splitTotalRows, sumColumns, summableColumns, toggleSort, type SortKey } from '../../utils/biTable'
+import { expandSubColumns, filterRows, missingCount, sortRows, splitTotalRows, sumColumns, summableColumns, toggleSort, type SortKey } from '../../utils/biTable'
 
 interface Props {
   rows: BiRow[]
@@ -40,9 +40,16 @@ export default function DetailTable({ rows, columns, encoding, semantics, onRow,
   const [colFilters, setColFilters] = useState<Record<string, string>>({})
 
   const visible = useMemo(() => sortRows(filterRows(rows, columns, search, colFilters), sorts), [rows, columns, search, colFilters, sorts])
-  const sumCols = useMemo(() => summableColumns(columns, rows, semantics), [columns, rows, semantics])
+  // 图表指定了合计列就只合计这些列（与卡片一致），否则取可合计的度量列
+  const sumCols = useMemo(
+    () => (encoding.sumMode === 'row' && encoding.sumColumns?.length ? encoding.sumColumns.filter((c) => columns.some((x) => x.column === c)) : summableColumns(columns, rows, semantics)),
+    [columns, rows, semantics, encoding.sumMode, encoding.sumColumns],
+  )
   const totals = useMemo(() => sumColumns(visible, sumCols), [visible, sumCols])
   const splits = useMemo(() => splitTotalRows(visible, sumCols, encoding.splitTotals), [visible, sumCols, encoding.splitTotals])
+  // 合计列有空值：「合计」后面写 N 行…，这一格横跨到第一个合计列之前，不撑宽表格
+  const missing = encoding.sumMissing ? Math.max(0, ...sumCols.map((c) => missingCount(visible, c))) : 0
+  const noteSpan = missing > 0 ? columns.findIndex((c) => sumCols.includes(c.column)) : 0
   const delta = new Set(encoding.deltaColumns || [])
   const barCols = encoding.barStyle === 'cell' ? encoding.barColumns || [] : []
   const barMax = dataBarScale(visible, barCols, encoding.barShared)
@@ -214,14 +221,16 @@ export default function DetailTable({ rows, columns, encoding, semantics, onRow,
                 </tr>
               ))}
               <tr>
-                {columns.map((c, i) => (
+                {columns.map((c, i) => (i > 0 && i < noteSpan ? null : (
                   <td
                     key={c.column}
-                    className={`bg-surface-2 border-t border-line px-2.5 py-1.5 whitespace-nowrap font-medium ${i === 0 ? sticky0 : ''} ${c.column in totals ? `text-right tabular-nums ${encoding.negativeRed && totals[c.column] < 0 ? 'text-danger' : 'text-fg'}` : 'text-muted'}`}
+                    colSpan={i === 0 && noteSpan > 1 ? noteSpan : undefined}
+                    className={`bg-surface-2 border-t border-line px-2.5 py-1.5 whitespace-nowrap font-medium ${i === 0 && noteSpan <= 1 ? sticky0 : ''} ${c.column in totals ? `text-right tabular-nums ${encoding.negativeRed && totals[c.column] < 0 ? 'text-danger' : 'text-fg'}` : 'text-muted'}`}
                   >
                     {c.column in totals ? formatValue(totals[c.column], cellFormat(c)) : i === 0 ? (filtered ? '合计（筛选后）' : '合计') : ''}
+                    {i === 0 && missing > 0 && <span className="ml-2 text-[11px] font-normal text-warning">{`${missing} 行${encoding.sumMissing}`}</span>}
                   </td>
-                ))}
+                )))}
               </tr>
             </tfoot>
           )}

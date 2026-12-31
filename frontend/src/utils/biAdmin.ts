@@ -488,7 +488,7 @@ export function cleanEncoding(type: BiCardType, enc: BiEncoding): BiEncoding {
     type === 'kpi'
       ? ['value', 'compare', 'label', 'format', 'unit', 'scale', 'trend', 'negativeRed']
       : type === 'table'
-        ? ['columns', 'dimension', 'deltaColumns', 'trend', 'barColumns', 'barShared', 'barStyle', 'negativeRed', 'splitTotals', 'searchable', 'selectFilter', 'list', 'record', 'sumMode', 'sumColumns']
+        ? ['columns', 'dimension', 'deltaColumns', 'trend', 'barColumns', 'barShared', 'barStyle', 'negativeRed', 'splitTotals', 'searchable', 'selectFilter', 'list', 'record', 'sumMode', 'sumColumns', 'sumMissing']
         : type === 'waterfall'
           ? ['dimension', 'value', 'horizontal', 'series', 'total', 'subtotals', 'fromZero', 'trend', 'format', 'unit', 'scale', 'labels', 'columns']
           : type === 'sankey'
@@ -515,7 +515,10 @@ export function cleanEncoding(type: BiCardType, enc: BiEncoding): BiEncoding {
   }
   // 合计：该类型不支持的方式去掉（如柱图切成饼图时的「图例」），不显示合计时不留列
   if (out.sumMode && !sumModesFor(type).includes(out.sumMode)) delete out.sumMode
-  if (!out.sumMode) delete out.sumColumns
+  if (!out.sumMode) {
+    delete out.sumColumns
+    delete out.sumMissing
+  }
   return out
 }
 

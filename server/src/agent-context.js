@@ -13,7 +13,7 @@
 const { listSkillsForRoles } = require('./agent-skills');
 const { getAgent } = require('./agents');
 const { loadExpandedDashboard } = require('./bi-dashboards');
-const { canUseQuery, sessionParamsUsed } = require('./bi-queries');
+const { canUseQuery, hiddenColumnsFor, queryForRoles, sessionParamsUsed } = require('./bi-queries');
 
 const MAX_CATALOG_QUERIES = 30;
 const MAX_CATALOG_CHARS = 6000;
@@ -98,6 +98,7 @@ function catalogQueriesFor(loaded, userRoles) {
   if (keys.size === 0) return [];
   return loaded.queries
     .filter((q) => keys.has(q.queryKey) && q.enabled && canUseQuery(userRoles, q.roles))
+    .map((q) => queryForRoles(q, userRoles))
     .sort((a, b) => a.queryKey.localeCompare(b.queryKey));
 }
 
@@ -126,6 +127,10 @@ function previewAgentCatalog(loaded, agentRoles) {
         hidden.push({ title: c.title || c.id, queryKey: c.queryKey, reason: byKey.get(c.queryKey)?.enabled === false ? '查询已停用' : '无查询权限' });
         continue;
       }
+      const query = byKey.get(c.queryKey);
+      const cols = hiddenColumnsFor(query, [role]);
+      const names = (query.columns || []).filter((x) => cols.has(x.column.toLowerCase())).map((x) => x.label || x.column);
+      if (names.length) hidden.push({ title: c.title || c.id, queryKey: c.queryKey, reason: `不含受限的列：${names.join('、')}` });
       const lost = (c.drill || []).findIndex((d) => !usable(d.queryKey, role));
       if (lost >= 0) hidden.push({ title: `${c.title || c.id} · 第 ${lost + 1} 层下钻起`, queryKey: c.drill[lost].queryKey, reason: '无查询权限' });
     }

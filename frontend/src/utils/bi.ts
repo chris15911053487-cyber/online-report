@@ -91,6 +91,8 @@ export interface BiEncoding {
   sumMode?: BiSumMode
   /** 参与合计的数值列；不写 = 默认（图表：左轴非百分比的数值列；表格：可合计的度量列） */
   sumColumns?: string[]
+  /** 表格：合计列里有空值时，「合计」后面写「N 行 + 这段文字」 */
+  sumMissing?: string
 }
 
 export interface BiSplitTotals {
@@ -243,6 +245,8 @@ export interface BiColumnSemantic {
   format?: BiFormat
   unit?: string
   scale?: number
+  /** 限制可见的列（如成本）：不写 = 能用本查询的人都能看；写了（含空数组）= 只有管理员和这些角色 */
+  roles?: string[]
 }
 
 export interface BiQueryMeta {

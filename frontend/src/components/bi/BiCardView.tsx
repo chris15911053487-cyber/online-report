@@ -12,7 +12,7 @@ import { usePageFullscreen } from '../../hooks/usePageFullscreen'
 import { BI_CARD_HEIGHT, cellFormat, changeRatio, columnHeader, dataBarScale, fillPlaceholders, formatValue, isChartType, toNumber, withColumnSemantics, type BiCard, type BiColumnDef, type BiColumnSemantic, type BiFilterValues, type BiQueryMeta, type BiTrend, hhmm, resolveColumnLabels } from '../../utils/bi'
 import { cellBarStyle } from '../../utils/cellBar'
 import { barWidth, SLOT_TOKENS } from '../../utils/itemMargin'
-import { filterRows, summableColumns, sumColumns } from '../../utils/biTable'
+import { filterRows, missingCount, summableColumns, sumColumns } from '../../utils/biTable'
 import { buildChartModel, columnLabel, highlightPoint, sameRow, type BiRow } from '../../utils/biOption'
 import { canDrillFrom, levelView, nextDrillLabel, nextOpensInPanel, popDrillTo, pushDrill, rootStack, type DrillFrame } from '../../utils/biDrill'
 import type { BiPick } from '../../utils/biContext'
@@ -488,6 +488,9 @@ function TableBody({
         ? encoding.sumColumns.filter((c) => cols.some((x) => x.column === c))
         : summableColumns(cols, rows, semantics)
   const totals = sumCols.length ? sumColumns(rows, sumCols) : null
+  // 合计列有空值：「合计」后面写 N 行…，这一格横跨到第一个合计列之前，不撑宽表格
+  const missing = encoding.sumMissing ? Math.max(0, ...sumCols.map((c) => missingCount(rows, c))) : 0
+  const noteSpan = missing > 0 ? cols.findIndex((c) => sumCols.includes(c.column)) : 0
   const delta = new Set(encoding.deltaColumns || [])
   const barCols = (encoding.barColumns || []).filter((c) => cols.some((x) => x.column === c))
   const cellBar = encoding.barStyle === 'cell'
@@ -584,14 +587,16 @@ function TableBody({
         {totals && (
           <tfoot className="sticky bottom-0 z-[1]">
             <tr>
-              {cols.map((c, i) => (
+              {cols.map((c, i) => (i > 0 && i < noteSpan ? null : (
                 <td
                   key={c.column}
+                  colSpan={i === 0 && noteSpan > 1 ? noteSpan : undefined}
                   className={`bg-surface-2 border-t border-line px-2.5 py-1.5 whitespace-nowrap font-medium ${c.column in totals ? `text-right tabular-nums ${encoding.negativeRed && totals[c.column] < 0 ? 'text-danger' : 'text-fg'}` : 'text-muted'}`}
                 >
                   {c.column in totals ? formatValue(totals[c.column], cellFormat(c)) : i === 0 ? (truncated ? '合计（已显示的行）' : '合计') : ''}
+                  {i === 0 && missing > 0 && <span className="ml-2 text-[11px] font-normal text-warning">{`${missing} 行${encoding.sumMissing}`}</span>}
                 </td>
-              ))}
+              )))}
             </tr>
           </tfoot>
         )}

@@ -328,6 +328,8 @@ function normalizeEncoding(input, type, where) {
   // 合计：legend 图例上 / header 标题下方（饼图环中间）/ row 表格合计行；不显示合计时不留合计列
   if (e.sumMode != null && e.sumMode !== '' && e.sumMode !== 'none') out.sumMode = String(e.sumMode);
   if (!out.sumMode) delete out.sumColumns;
+  // 表格合计列里有空值时，「合计」后面写「N 行 + 这段文字」（如「没有成本价，合计偏低」）
+  if (out.sumMode === 'row' && str(e.sumMissing, 32)) out.sumMissing = str(e.sumMissing, 32);
   // 瀑布图：末尾合计柱的名称、画成小计柱的项目（维度列的值，不是列名）
   if (e.total != null && String(e.total).trim()) out.total = str(e.total, 32);
   if (e.subtotals != null) {
@@ -370,6 +372,54 @@ function normalizeEncoding(input, type, where) {
   const kp = sankeyProblem(out, type);
   if (kp) return fail(`${where} ${kp}`);
   return { ok: true, value: out };
+}
+
+/**
+ * 去掉没有权限的列（hidden = 小写列名集合）之后的 encoding。
+ * 表格去掉对应的列；数值 / 维度等缺了就画不出来的列受限时返回 null（整张卡片不显示）。
+ */
+function restrictEncoding(enc, type, hidden) {
+  if (!enc || hidden.size === 0) return enc;
+  const off = (c) => c != null && hidden.has(String(c).toLowerCase());
+  const out = { ...enc };
+  if (['value', 'dimension', 'target', 'series'].some((f) => off(enc[f]))) return null;
+  for (const f of ['compare', 'label']) if (off(enc[f])) delete out[f];
+  if (enc.values) {
+    out.values = enc.values.filter((c) => !off(c));
+    if (enc.values.length && !out.values.length && !enc.value) return null;
+  }
+  if (enc.columns) {
+    out.columns = enc.columns.filter((c) => !off(c.column)).map((c) => {
+      const item = { ...c };
+      for (const f of ['subColumn', 'labelColumn']) if (off(item[f])) delete item[f];
+      return item;
+    });
+    if (enc.columns.length && !out.columns.length && type === 'table') return null;
+  }
+  for (const f of ['rightAxis', 'deltaColumns', 'barColumns', 'sumColumns']) {
+    if (!enc[f]) continue;
+    out[f] = enc[f].filter((c) => !off(c));
+    if (out[f].length) continue;
+    delete out[f];
+    // 指定的合计列全看不到：不能退回「自动合计其它列」
+    if (f === 'sumColumns' && enc.sumColumns.length) delete out.sumMode;
+  }
+  if (!out.sumColumns && enc.sumColumns) delete out.sumMissing;
+  if (enc.splitTotals) {
+    if (off(enc.splitTotals.column)) delete out.splitTotals;
+    else if (enc.splitTotals.ratios) out.splitTotals = { ...enc.splitTotals, ratios: enc.splitTotals.ratios.filter((r) => ![r.column, r.top, r.bottom].some(off)) };
+  }
+  if (enc.record && off(enc.record.title)) return null;
+  if (enc.selectFilter && off(enc.selectFilter.column)) delete out.selectFilter;
+  if (enc.list) {
+    const l = { ...enc.list };
+    if (off(l.title)) return null;
+    for (const f of ['note', 'subtitle']) if (off(l[f])) delete l[f];
+    if (off(l.level)) for (const f of ['level', 'tones', 'groups']) delete l[f];
+    if (l.metrics) l.metrics = l.metrics.filter((m) => !off(m.column) && !off(m.unitColumn));
+    out.list = l;
+  }
+  return out;
 }
 
 function normalizeDrill(input, knownQueries, where) {
@@ -748,6 +798,7 @@ module.exports = {
   checkCardRefs,
   checkChartRefs,
   encodingColumns,
+  restrictEncoding,
   resolveCard,
   expandDashboard,
   rowToChart,

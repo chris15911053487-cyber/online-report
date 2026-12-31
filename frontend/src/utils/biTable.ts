@@ -116,6 +116,9 @@ export function sumColumns(rows: BiRow[], columns: string[]): Record<string, num
   return out
 }
 
+/** 某列没有数值的行数（合计行提示「N 行没有…」） */
+export const missingCount = (rows: BiRow[], column: string): number => rows.filter((r) => toNumber(r[column]) == null).length
+
 /** 按某列的正负分开小计；没有负数和 0 时不需要（返回空） */
 export function splitTotalRows(rows: BiRow[], sumCols: string[], def?: BiSplitTotals): { label: string; values: Record<string, number> }[] {
   if (!def) return []

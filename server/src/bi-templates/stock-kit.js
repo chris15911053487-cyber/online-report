@@ -7,6 +7,8 @@
  * - 计划数量可不填：不填时需求量、缺口为空，状态按「够不够做 1 个」判断；可产量与计划数量无关，始终有值
  * - 「齐套还能加工」只展开一层（半成品按现有库存算）；「含现做半成品」逐层拆到原料（multiSql + src/kit-explode.js）
  * - 成品 = 物料组编码 FINISHED_GROUP；各成品的可加工数量都按「只做这一个」算，共用子件时不能相加
+ * - 成本价 = SAP 物料主数据的当前物料成本（OITM.AvgPrice，为 0 当作没有）；成本金额 = 精确单位用量 × 成本价，合计 = 做 1 个的材料成本。
+ *   半成品用自己的成本价、不再往下拆；不含资源（人工、机器）。这两列只给管理员和安装时选定的角色看（columns[].roles）
  * - 看板按全部仓库算；查询保留可选参数 whs（不传 = 全部），供下钻批次、Agent 提问限定仓库
  */
 const { MAX_LEVEL } = require('../kit-explode');
@@ -53,6 +55,7 @@ const KIT_CTE = `WITH Bom AS (
   GROUP BY W.ItemCode
 ), Base AS (
   SELECT B.Seq, B.ItemCode, I.ItemName, NULLIF(LTRIM(RTRIM(I.Spec)), N'') AS Spec, I.InvntryUom AS Uom, I.InvntItem, B.UnitQty,
+    CASE WHEN I.AvgPrice > 0 THEN I.AvgPrice END AS CostPrice,
     CAST(B.UnitQty * ISNULL(@planQty, 1) AS DECIMAL(28, 6)) AS CheckQty,
     ISNULL(S.OnHand, 0) AS OnHand, ISNULL(S.Committed, 0) AS Committed, ISNULL(S.OnOrder, 0) AS OnOrder,
     ISNULL(S.OnHand, 0) - ISNULL(S.Committed, 0) AS Available
@@ -137,6 +140,8 @@ const supplyCte = (fgWhere) => `WITH Fg AS (
 const SUPPLY_NOTE = '可用 = 现存 - 已承诺；齐套可加工 = 各子件「可用 ÷ 单位用量」的最小值，只算 BOM 直接子件的现有库存，不含在途，半成品不再往下拆；合计可供 = 可用 + 齐套可加工；月均消耗 = 近 12 个月销售出库与发货（含生产领料）扣退货后 ÷ 12，不含调拨。';
 
 const KIT_NOTE = '可用量 = 现存 - 已承诺；计划数量不填时不算需求量和缺口，状态按够不够做 1 个判断；缺口 = 需求量 - 可用量（小于 0 按 0）；BOM 只展开一层，按基准数量折算单位用量；资源、文本行和用量为负的副产品不计；不管库存的物料不参与齐套判断。未单独计入 BOM 损耗。';
+
+const COST_NOTE = '成本价 = SAP 当前物料成本；成本金额 = 单位用量 × 成本价，合计 = 做 1 个（库存单位）的材料成本；半成品按自己的成本价，不含人工、机器等资源。成本列仅限有权限的角色。';
 
 /**
  * 多层 BOM 明细：每行一条「父件 → 子件」关系 + 子件库存，逐层往下取；抵扣与求最大值在 kit-explode.js。
@@ -404,7 +409,8 @@ ORDER BY CASE WHEN T1.ExpDate IS NULL THEN 1 ELSE 0 END, T1.ExpDate, T1.InDate`,
     sqlText: `${KIT_CTE}
 SELECT K.ItemCode, K.ItemName, K.Spec, K.Uom, K.KitStatus, K.UnitQty, K.NeedQty, K.Available, K.Shortage, K.OnOrder,
   K.MaxBuild, K.OnHand, K.Committed,
-  CASE WHEN EXISTS (SELECT 1 FROM OITT B WHERE B.Code = K.ItemCode) THEN N'有' ELSE N'' END AS HasBom
+  CASE WHEN EXISTS (SELECT 1 FROM OITT B WHERE B.Code = K.ItemCode) THEN N'有' ELSE N'' END AS HasBom,
+  K.CostPrice, K.UnitQty * K.CostPrice AS CostAmt
 FROM Kit K
 ORDER BY CASE WHEN K.MaxBuild IS NULL THEN 1 ELSE 0 END, K.MaxBuild, K.Seq`,
     params: [P_ITEM, P_QTY, P_WHS],
@@ -413,8 +419,10 @@ ORDER BY CASE WHEN K.MaxBuild IS NULL THEN 1 ELSE 0 END, K.MaxBuild, K.Seq`,
       num('UnitQty', '单位用量'), num('NeedQty', '需求量'), num('Available', '可用量'), num('Shortage', '缺口'),
       num('OnOrder', '在途/在产'), num('MaxBuild', '够做数量'), num('OnHand', '现存量'), num('Committed', '已承诺'),
       attr('HasBom', '下级 BOM'),
+      // 空数组 = 只有管理员；安装脚本按「管理层」或 --cost-roles 填上
+      { ...num('CostPrice', '成本价', 'price'), roles: [] }, { ...num('CostAmt', '成本金额', 'price'), roles: [] },
     ],
-    caliberNote: KIT_NOTE,
+    caliberNote: `${KIT_NOTE}${COST_NOTE}`,
     sampleQuestions: ['生产 500 个 AS168 缺哪些料？', 'Y01-002 的 BOM 齐套情况怎么样？'],
   },
   {
@@ -454,8 +462,8 @@ ORDER BY S.ItemCode, S.DueDate`,
 /** 名称下面用小字带出规格 */
 const ITEM_NAME = { column: 'ItemName', subColumn: 'Spec' };
 // 够做数量紧跟名称：明细区窄，放后面要横向滚动才看得到
-const KIT_COLS = ['ItemCode', ITEM_NAME, 'MaxBuild', 'Available', 'OnHand', 'UnitQty', 'Uom', 'HasBom'];
-const KIT_TABLE = { queryKey: 'bom_kit_lines', type: 'table', encoding: { columns: KIT_COLS, barColumns: ['MaxBuild'] } };
+const KIT_COLS = ['ItemCode', ITEM_NAME, 'MaxBuild', 'Available', 'OnHand', 'UnitQty', 'Uom', 'HasBom', 'CostPrice', 'CostAmt'];
+const KIT_TABLE = { queryKey: 'bom_kit_lines', type: 'table', encoding: { columns: KIT_COLS, barColumns: ['MaxBuild'], barStyle: 'cell', sumMode: 'row', sumColumns: ['CostAmt'], sumMissing: '没有成本价，合计偏低' } };
 const nextLevel = (label) => ({ ...KIT_TABLE, label, bind: { itemCode: 'ItemCode' } });
 
 /** 当前库存、成品可用：点开看分仓，再点看批次 */

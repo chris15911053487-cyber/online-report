@@ -289,7 +289,7 @@ cd frontend && npm run lint:colors    # 检查是否有写死的颜色（主题�
 | 查询编辑器 SQL 下方 **AI 修改** | 一句话改口径（「扣掉退货」「改成不含税」「加一个销售员参数」）→ 改 SQL、同步参数 / 列 / 口径并试运行；去掉的输出列会提醒（图表可能引用）；可撤销 |
 | 查询编辑器「⑤ 输出列」**AI 补全语义** | 试运行拿到输出列与样例，补列的中文名 / 角色 / 格式、说明、口径、示例问法；**只填空着的**，已填写的不动；可撤销 |
 
-**看板模板「物料库存与齐套」**：定义在 `server/src/bi-templates/stock-kit.js`（12 条查询 + 8 张图表 + 看板 `stock_kit`，筛选只有隐藏的 `itemCode`；成品总览（物料组 `FINISHED_GROUP` = 100，按近 12 个月出库月数和够用天数分等级）左侧列表 → 右侧单个成品明细，共用子件单独一个页签），由 `server/scripts/install-bi-stock-kit.js` 安装：`npm run install-bi-stock-kit` 只试运行，加 `-- --install` 才写入，任何一条查询报错就不写；`--item=` 设试运行用的物料，`--force` 更新同名定义（沿用现有查询角色、看板首页设置）。默认仅管理员可见并显示在管理员首页。口径见该文件头部注释。多层 BOM（`item_supply_multi` / `bom_multi_lines`）：SQL 末尾注释 `-- @compute kit-summary|kit-lines` 声明取数后计算，由 `bi-exec.js` 读全明细后交给 `bi-compute.js` → `kit-explode.js`（逐层抵扣现有半成品、合并共用料、求最大可产量；有单测）。
+**看板模板「物料库存与齐套」**：定义在 `server/src/bi-templates/stock-kit.js`（12 条查询 + 8 张图表 + 看板 `stock_kit`，筛选只有隐藏的 `itemCode`；成品总览（物料组 `FINISHED_GROUP` = 100，按近 12 个月出库月数和够用天数分等级）左侧列表 → 右侧单个成品明细，共用子件单独一个页签），由 `server/scripts/install-bi-stock-kit.js` 安装：`npm run install-bi-stock-kit` 只试运行，加 `-- --install` 才写入，任何一条查询报错就不写；`--item=` 设试运行用的物料，`--force` 更新同名定义（沿用现有查询角色、看板首页设置）。默认仅管理员可见并显示在管理员首页。子件表的成本价（`OITM.AvgPrice`）、成本金额和合计是受限列，只给管理员和「管理层」（或 `--cost-roles=`）看。口径见该文件头部注释。多层 BOM（`item_supply_multi` / `bom_multi_lines`）：SQL 末尾注释 `-- @compute kit-summary|kit-lines` 声明取数后计算，由 `bi-exec.js` 读全明细后交给 `bi-compute.js` → `kit-explode.js`（逐层抵扣现有半成品、合并共用料、求最大可产量；有单测）。
 
 **看板模板「单品毛利走势」**：定义在 `server/src/bi-templates/item-margin.js`（12 条查询 + 17 张图表 + 看板 `item_margin`，页签「全部物料」/「单品明细」），由 `server/scripts/install-bi-item-margin.js` 安装：`npm run install-bi-item-margin` 只试运行（打印计价方法、负库存、各查询结果和对账），加 `-- --install` 才写入；`--item=` / `--month=` / `--months=` 设试运行条件，`--roles=` 设除管理员外的可见角色（不写 = 自动找名称为「管理层」的角色，没有则只有管理员可见），`--force` 更新同名定义。收入含交货未开票，成本取 SAP 过账的 `OINM.TransValue`，数量 / 收入 / 成本 / 毛利为扣掉退货的净额，单位售价和单位成本只算卖出的行（数量 > 0，`sold()`），净收入不大于 0 时没有毛利率，口径见文件头部注释。月底加权价（`item_cost_now`）用 `-- @compute cost-summary` → `cost-trace.js` 累加库存流水；库存审计（`item_stock_audit`，仿 SAP 库存审计报表：期初结存 → 逐笔过账 + 累计数量 / 金额 → 期末结存，看板筛选 `whs` 选仓库）用 `-- @compute stock-audit` → `stock-audit.js`（都有单测）。`margin_items` 含没有销售的物料（参数 `scope` = all / sold / unsold，`itemGroup` = 物料组）：期内有库存流水或期末有结存就列，收入、成本、毛利为空；期末结存、最近入库价和指标 `avg_cost`（各月月底加权价）来自 `stockCte()`，口径同 `cost-trace.js`。旧版的 `item_cost_lines` / `item_cost_sources` 已停用，升级后须重跑 `-- --install --force`：更新看板，并删掉没有别处引用的旧图表和旧查询。
 
@@ -353,7 +353,7 @@ cd frontend && npm run lint:colors    # 检查是否有写死的颜色（主题�
 
 表格搜索与点行联动：`encoding.searchable`（卡片内搜索框）、`encoding.selectFilter` = `{ filter, column }`（点行把该列的值写进看板筛选，其它卡片联动；`DashboardView` 的 `selectionOf`，看板没有该筛选时不生效，生效时代替点击浮层 / 下钻）。筛选定义 `hidden: true` 不在筛选条显示，只由点行联动改值。列表样式：`encoding.list` = `{ title, subtitle?, metrics?, level?, tones?, groups? }`（`BiListView.tsx`，列表够宽时一条一行，窄了改多行；等级颜色 + 分类 + 按 `tones` 自动列出的单个等级筛选 + 每列表头筛选 `ColumnFilter.tsx`），与 `selectFilter` 同用时 `DashboardView` 自动左右分栏（明细区的 KPI 合成一张卡、一行一个数，`BiCardView` 的 `asRow`），看板宽度不足 760px 或手机改为「列表 → 明细」两页；目前只能由模板配置，图表表单里可改回普通表格。看板卡片 `tab` = 页签名，两个以上时顶部显示切换。
 
-表格数据条：`encoding.barColumns`（单元格内画与数值成比例的横条，数字跟在条末端，负数用 danger 色）+ `barShared`（true = 各列同一比例，否则每列按本列最大绝对值，`utils/bi.ts` 的 `dataBarScale`）+ `barStyle: 'cell'`（画成单元格背景，各列不同色、数字靠右、不占额外宽度，明细面板也显示；不写 = 条在左、数字在条末端）。`negativeRed` = 负数标红（表格含合计行，数字卡也可用）。`splitTotals`（明细面板）= 合计上方按某列正负分开小计，`{ column, positive, negative, zero?, ratios?: [{ column, top, bottom }] }`，ratios 的列按分子合计 ÷ 分母合计算，全是正数时不显示。后三个目前由模板或 JSON 模式配置。
+表格数据条：`encoding.barColumns`（单元格内画与数值成比例的横条，数字跟在条末端，负数用 danger 色）+ `barShared`（true = 各列同一比例，否则每列按本列最大绝对值，`utils/bi.ts` 的 `dataBarScale`）+ `barStyle: 'cell'`（画成单元格背景，各列不同色、数字靠右、不占额外宽度，明细面板也显示；不写 = 条在左、数字在条末端）。`negativeRed` = 负数标红（表格含合计行，数字卡也可用）。`splitTotals`（明细面板）= 合计上方按某列正负分开小计，`{ column, positive, negative, zero?, ratios?: [{ column, top, bottom }] }`，ratios 的列按分子合计 ÷ 分母合计算，全是正数时不显示。`sumMissing`（表格合计行）= 合计列有空值时在「合计」后写「N 行 + 这段文字」。后四个目前由模板或 JSON 模式配置。
 
 `encoding` 还支持 `values`（多系列）、`series`（长表透视）、`compare`（KPI 对比列，显示环比）、`columns`（表格列：`{ column, label?, format?, unit?, scale? }`，单位显示在表头）、`format`（`number` / `money` / `price` / `percent` / `integer`）。筛选类型 `month`（月份）/ `year`（年份，近 10 年下拉，值如 `2026`）/ `date` / `select`（可 `multiple`，选项 `options` 或 `optionsQuery`）/ `string`；默认值可用 `$today` `$yesterday` `$thisMonth` `$lastMonth` `$monthStart` `$yearStart` `$thisYear` `$lastYear`（前端 `resolveDefaultToken` 与服务端 `bi-tokens.js` 同一清单）。查询参数名为 `year` 时「一键建成筛选」生成年份筛选，默认今年。
 
@@ -361,6 +361,7 @@ cd frontend && npm run lint:colors    # 检查是否有写死的颜色（主题�
 
 - 查询只允许单条 `SELECT` / `WITH`，拒绝写操作、多语句、`SELECT INTO`、`EXEC`、`OPENQUERY` 等与链接服务器四段名；参数一律 `.input()` 绑定，未声明的入参忽略
 - 看板经 Agent 门禁（`canUseAgent`）进入；每张卡片、每级下钻再按查询的角色过滤，无权的卡片不下发；接口不下发 SQL
+- 列级权限：`columns_json` 的列可带 `roles`（不写 = 不限制，空数组 = 仅管理员）。没有权限时，`bi-exec.js` 在写缓存前去掉该列，`filterDashboardForRoles`（`restrictEncoding`）与 AI 查询目录同步去掉；预警规则（`alert-bi.js`）由管理员配置，不做列过滤
 - 结果缓存 key = 查询 + 参数 + **角色集合**（例如有无 `cost-viewer` 的用户不共享结果）；同 key 并发合并为一次；过期后先返回旧数据并后台刷新；修改查询定义立即失效
 - 普通用户看不到 SQL 报错详情（管理员可见）
 

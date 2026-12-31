@@ -288,7 +288,10 @@ function normalizeDimensions(input) {
   return { ok: true, value: out };
 }
 
-/** 输出列语义：列名唯一；role 决定能当维度还是度量；format / unit / scale 作为卡片的默认展示 */
+/**
+ * 输出列语义：列名唯一；role 决定能当维度还是度量；format / unit / scale 作为卡片的默认展示；
+ * roles = 限制可见的列（如成本）：不写 = 能用本查询的人都能看，写了（含空数组）= 只有管理员和这些角色能看。
+ */
 function normalizeColumns(input) {
   const arr = Array.isArray(input) ? input : [];
   if (arr.length > MAX_COLUMNS) return { ok: false, error: `输出列不能超过 ${MAX_COLUMNS} 个` };
@@ -314,6 +317,7 @@ function normalizeColumns(input) {
       if (!Number.isFinite(n) || n <= 0) return { ok: false, error: `列「${column}」缩放须为正数（如 10000 表示按万显示）` };
       if (n !== 1) col.scale = n;
     }
+    if (Array.isArray(raw.roles)) col.roles = normalizeRoleKeys(raw.roles);
     out.push(col);
   }
   return { ok: true, value: out };
@@ -405,6 +409,19 @@ function canUseQuery(userRoles, queryRoles) {
   if (u.includes('admin')) return true;
   const q = normalizeRoleKeys(queryRoles);
   return q.some((r) => u.includes(r));
+}
+
+/** 这些角色看不到的输出列（小写列名）；管理员全部可见 */
+function hiddenColumnsFor(query, userRoles) {
+  return new Set((query.columns || []).filter((c) => Array.isArray(c.roles) && !canUseQuery(userRoles, c.roles)).map((c) => c.column.toLowerCase()));
+}
+
+/** 按角色去掉看不到的列之后的查询定义（列语义、维度）；没有受限列时原样返回 */
+function queryForRoles(query, userRoles) {
+  const hidden = hiddenColumnsFor(query, userRoles);
+  if (hidden.size === 0) return query;
+  const shown = (c) => !hidden.has(c.column.toLowerCase());
+  return { ...query, columns: query.columns.filter(shown), dimensions: (query.dimensions || []).filter(shown) };
 }
 
 function rowToQuery(row) {
@@ -577,6 +594,8 @@ module.exports = {
   COLUMN_ROLES,
   validateQueryInput,
   canUseQuery,
+  hiddenColumnsFor,
+  queryForRoles,
   rowToQuery,
   listAllQueries,
   getQuery,

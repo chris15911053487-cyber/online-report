@@ -32,6 +32,8 @@ stub('bi-dashboards.js', {
 stub('bi-queries.js', {
   listAllQueries: async (...a) => queriesImpl(...a),
   canUseQuery: (u, q) => u.includes('admin') || q.some((r) => u.includes(r)),
+  hiddenColumnsFor: () => new Set(),
+  queryForRoles: (q) => q,
   sessionParamsUsed: (s) => (/@_loginUser\b/i.test(String(s || '')) ? ['_loginUser'] : []),
 });
 const { resolveAgentContext, formatQueryCatalog } = require('../src/agent-context');

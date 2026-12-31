@@ -683,6 +683,18 @@ export default function QueryEditor({
             <p className="text-[11px] text-subtle mt-2">
               角色：维度 = 分组/坐标轴（客户、物料）；度量 = 可汇总的数（金额、数量）；时间 = 日期/期间；属性 = 编码等只用于关联或明细的列。
             </p>
+            <Field className="mt-3" label="限制可见的列（如成本价）" hint="选中的列只有管理员和下面勾选的角色能看，其他人的表格、导出和 AI 对话里都没有这一列">
+              <ChipSelect
+                options={d.columns.map((c) => ({ value: c.column, label: c.label || c.column }))}
+                selected={d.columns.filter((c) => c.roles).map((c) => c.column)}
+                onChange={(sel) => setD((cur) => ({ ...cur, columns: cur.columns.map((c) => ({ ...c, roles: sel.includes(c.column) ? c.roles ?? [] : undefined })) }))}
+              />
+            </Field>
+            {d.columns.filter((c) => c.roles).map((c) => (
+              <Field key={c.column} className="mt-2" label={`「${c.label || c.column}」可见角色（未勾选 = 仅管理员）`}>
+                <ChipSelect options={roleOptions(availableRoles)} selected={c.roles ?? []} onChange={(roles) => patchColumn(c.column, { roles })} empty="暂无自定义角色" />
+              </Field>
+            ))}
           </div>
         )}
       </Section>

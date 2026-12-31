@@ -12,7 +12,7 @@ require('dotenv').config({ path: require('path').join(__dirname, '..', '..', '.e
 require('dotenv').config({ path: require('path').join(__dirname, '..', '.env'), override: true });
 
 const { getPool, sql } = require('../src/db');
-const { loadAppRoles } = require('../src/roles');
+const { pickRoles } = require('./pick-roles');
 const { validateQueryInput, listAllQueries, upsertQuery, deleteQuery } = require('../src/bi-queries');
 const { validateChartInput, listAllCharts, upsertChart, deleteChart, chartUsesQuery } = require('../src/bi-charts');
 const { validateDashboardInput, getDashboard, listAllDashboards, upsertDashboard } = require('../src/bi-dashboards');
@@ -28,18 +28,6 @@ const KEY = 'item_margin';
 function must(r, what) {
   if (!r.ok) throw new Error(`${what}：${r.error}`);
   return r.value;
-}
-
-/** 可见角色：只接受系统里已有的角色 */
-async function pickRoles(pool) {
-  const all = await loadAppRoles(pool);
-  const text = all.map((r) => `${r.roleKey}（${r.label}）`).join('、');
-  const wanted = opt('roles', '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
-  const unknown = wanted.filter((k) => !all.some((r) => r.roleKey === k));
-  if (unknown.length) throw new Error(`没有这些角色：${unknown.join('、')}；现有角色：${text}`);
-  const roles = wanted.length ? wanted : all.filter((r) => r.label.trim() === '管理层').map((r) => r.roleKey);
-  console.log(roles.length ? `可见角色：管理员、${roles.join('、')}` : `没有名称为「管理层」的角色，装好后只有管理员能看。现有角色：${text}\n请先在「角色定义」里新增管理层角色，再用 --roles=角色标识 安装。`);
-  return roles;
 }
 
 /** 会影响算法是否适用的情况，先打印出来 */
@@ -71,7 +59,7 @@ async function main() {
   const force = has('--force');
   const by = { code: 'template', name: '看板模板' };
   const pool = await getPool();
-  const roles = await pickRoles(pool);
+  const roles = await pickRoles(pool, opt('roles', ''));
   await checkBasics(pool);
 
   // 已有的同名定义默认保留；试运行与引用校验都按最终会生效的那一份

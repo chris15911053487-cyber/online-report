@@ -7,7 +7,8 @@
  * - 取数后计算：SQL 注释 `-- @compute 名称` 声明的，读全明细后由 bi-compute.js 换算成最终结果；
  * - 限行：流式读取，最多 BI_MAX_ROWS 行（默认 2000），超过只标记 truncated；
  * - 缓存 key = 查询 + 规范化参数 + 排序后的角色集合：不同角色组合绝不共享结果
- *   （同一条查询将来可能按角色返回不同列/行，例如成本字段，宁可多查也不串数据）；
+ *   （同一条查询按角色返回不同的列，例如成本，宁可多查也不串数据）；
+ * - 列级权限：columns[].roles 限制的列，没有权限的角色在写入缓存前就去掉；
  * - 同 key 并发只查一次；过期后在 stale 窗口内先返回旧数据并后台刷新；
  * - 查询定义变更时（bi-queries onQueryChanged）立即清掉该查询的缓存。
  *
@@ -15,7 +16,7 @@
  */
 const { sql } = require('./db');
 const { runSqlLimited } = require('./agent-sql');
-const { onQueryChanged, SESSION_PARAMS, sessionParamsUsed, userAttrColumn, USER_ATTR_DENY_RE } = require('./bi-queries');
+const { onQueryChanged, hiddenColumnsFor, SESSION_PARAMS, sessionParamsUsed, userAttrColumn, USER_ATTR_DENY_RE } = require('./bi-queries');
 const { BiParamError, coerceParam, resolveParams, MAX_STRING_PARAM } = require('./bi-params');
 const { computeOf, applyCompute, COMPUTE_INPUT_ROWS } = require('./bi-compute');
 
@@ -157,6 +158,14 @@ function cacheKey(query, params, roles, session) {
   return `${query.queryKey}|${query.updatedAt || ''}|${JSON.stringify(params)}|${r}${u}`;
 }
 
+/** 去掉没有权限的列（列名、类型、每行的值） */
+function dropColumns(data, hidden) {
+  if (hidden.size === 0) return data;
+  const shown = (c) => !hidden.has(String(c).toLowerCase());
+  const pick = (o) => Object.fromEntries(Object.entries(o || {}).filter(([k]) => shown(k)));
+  return { ...data, columns: (data.columns || []).filter(shown), columnTypes: pick(data.columnTypes), rows: data.rows.map(pick) };
+}
+
 /**
  * 创建执行器（测试可注入 execute / now）。
  * @param {{ execute?: Function, now?: () => number, maxEntries?: number, staleSecs?: number, log?: object }} [deps]
@@ -178,13 +187,13 @@ function createBiExecutor(deps = {}) {
     while (cache.size > maxEntries) cache.delete(cache.keys().next().value);
   }
 
-  function fetchFresh(key, pool, query, params, ttlSecs, session) {
+  function fetchFresh(key, pool, query, params, ttlSecs, session, roles) {
     const existing = inflight.get(key);
     if (existing) return existing;
     const p = Promise.resolve()
       .then(() => execute(pool, query, params, { session }))
       .then((data) => {
-        const result = { ...data, asOf: new Date(now()).toISOString() };
+        const result = { ...dropColumns(data, hiddenColumnsFor(query, roles)), asOf: new Date(now()).toISOString() };
         if (ttlSecs > 0) store(key, query.queryKey, result);
         return result;
       })
@@ -215,14 +224,14 @@ function createBiExecutor(deps = {}) {
         if (age < ttlSecs) return decorate(hit.result, true, false);
         if (age < ttlSecs + staleSecs) {
           // 先返回旧数据，后台刷新（失败保留旧数据，下次再试）
-          fetchFresh(key, pool, query, resolved, ttlSecs, session).catch((err) => {
+          fetchFresh(key, pool, query, resolved, ttlSecs, session, roles).catch((err) => {
             log.warn?.(`[bi] 后台刷新失败 ${query.queryKey}: ${err.message}`);
           });
           return decorate(hit.result, true, true);
         }
       }
     }
-    const result = await fetchFresh(key, pool, query, resolved, ttlSecs, session);
+    const result = await fetchFresh(key, pool, query, resolved, ttlSecs, session, roles);
     return decorate(result, false, false);
   }
 

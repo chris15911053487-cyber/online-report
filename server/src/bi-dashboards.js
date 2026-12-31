@@ -8,9 +8,9 @@
  */
 const { sql } = require('./db');
 const { SQL_CHINA_LOCAL_NOW_EXPR } = require('./china-datetime');
-const { canUseQuery, toPublicQuery, listAllQueries } = require('./bi-queries');
+const { canUseQuery, hiddenColumnsFor, queryForRoles, toPublicQuery, listAllQueries } = require('./bi-queries');
 const { normalizeRoleKeys } = require('./roles');
-const { normalizeParamMap, checkCardRefs, expandDashboard, listAllCharts } = require('./bi-charts');
+const { normalizeParamMap, checkCardRefs, restrictEncoding, expandDashboard, listAllCharts } = require('./bi-charts');
 
 const DASHBOARD_KEY_RE = /^[a-z][a-z0-9_-]{0,63}$/;
 const CARD_ID_RE = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
@@ -289,7 +289,7 @@ async function deleteDashboard(pool, dashboardKey) {
 
 /**
  * 按用户角色裁剪看板：去掉无权 / 已停用 / 已删除查询的卡片；下钻链遇到无权的一级即截断
- * （后续级依赖前一级的点击，跳级没有意义）。附带卡片所用查询的公开元数据（口径、维度、参数，不含 SQL）。
+ * （后续级依赖前一级的点击，跳级没有意义）。没有权限的列（columns[].roles）从表格、合计、列语义里一并去掉。附带卡片所用查询的公开元数据（口径、维度、参数，不含 SQL）。
  */
 function filterDashboardForRoles(dashboard, queries, roles) {
   const byKey = new Map(queries.map((q) => [q.queryKey, q]));
@@ -301,17 +301,25 @@ function filterDashboardForRoles(dashboard, queries, roles) {
   const cards = [];
   for (const card of dashboard.cards || []) {
     if (!usable(card.queryKey)) continue;
+    let hidden = hiddenColumnsFor(byKey.get(card.queryKey), roles);
+    const encoding = restrictEncoding(card.encoding, card.type, hidden);
+    if (encoding === null) continue;
     const drill = [];
     for (const d of card.drill || []) {
       if (!usable(d.queryKey)) break;
-      drill.push(d);
+      // 参数取自上一级看不到的列：没有值可传，到此为止
+      if (Object.values(d.bind || {}).some((c) => hidden.has(String(c).toLowerCase()))) break;
+      hidden = hiddenColumnsFor(byKey.get(d.queryKey), roles);
+      const enc = restrictEncoding(d.encoding, d.type, hidden);
+      if (enc === null) break;
+      drill.push(enc === d.encoding ? d : { ...d, encoding: enc });
       used.add(d.queryKey);
     }
     used.add(card.queryKey);
-    cards.push({ ...card, drill });
+    cards.push({ ...card, ...(encoding === undefined ? {} : { encoding }), drill });
   }
   const queryMeta = {};
-  for (const k of used) queryMeta[k] = toPublicQuery(byKey.get(k));
+  for (const k of used) queryMeta[k] = toPublicQuery(queryForRoles(byKey.get(k), roles));
   return {
     dashboardKey: dashboard.dashboardKey,
     label: dashboard.label,

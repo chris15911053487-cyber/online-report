@@ -477,8 +477,11 @@ async function reviseQuery(deps, current, instruction) {
     }
     // 原有输出列被删掉时提醒（图表 / 看板可能引用）
     const removed = cur.columns.map((c) => c.column).filter((c) => !run.result.columns.includes(c));
+    // 列的可见角色不交给 AI 决定：沿用原来的设置
+    const roleOf = new Map(cur.columns.filter((c) => c.roles).map((c) => [c.column, c.roles]));
+    const columns = run.query.columns.map(({ roles: _drop, ...c }) => (roleOf.has(c.column) ? { ...c, roles: roleOf.get(c.column) } : c));
     return {
-      query: run.query,
+      query: { ...run.query, columns },
       sample: sampleOf(run.result),
       sampleParams: run.sampleParams,
       changes: String(out.changes || '').slice(0, 500),
