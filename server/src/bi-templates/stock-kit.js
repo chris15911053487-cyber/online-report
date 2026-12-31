@@ -420,7 +420,7 @@ ORDER BY CASE WHEN K.MaxBuild IS NULL THEN 1 ELSE 0 END, K.MaxBuild, K.Seq`,
       num('OnOrder', '在途/在产'), num('MaxBuild', '够做数量'), num('OnHand', '现存量'), num('Committed', '已承诺'),
       attr('HasBom', '下级 BOM'),
       // 空数组 = 只有管理员；安装脚本按「管理层」或 --cost-roles 填上
-      { ...num('CostPrice', '成本价', 'price'), roles: [] }, { ...num('CostAmt', '成本金额', 'price'), roles: [] },
+      { ...num('CostPrice', '成本价', 'price'), roles: [] }, { ...num('CostAmt', '成本金额', 'money'), roles: [] },
     ],
     caliberNote: `${KIT_NOTE}${COST_NOTE}`,
     sampleQuestions: ['生产 500 个 AS168 缺哪些料？', 'Y01-002 的 BOM 齐套情况怎么样？'],
